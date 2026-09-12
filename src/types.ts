@@ -20,6 +20,8 @@ export interface Step {
   dependsOn?: readonly string[];
   /** Payload field -> dependency step whose remoteRef supplies that field. */
   inputRefs?: Record<string, string>;
+  /** Opt-in mapping for create-only graph continuation. */
+  effect?: { kind: "create"; nodeId: string };
 }
 type Applied = { kind: "applied"; remoteRef: string };
 type Unknown = { kind: "unknown"; reason: string };
@@ -46,19 +48,69 @@ export interface Check {
   diagnostics: Diagnostic[];
   certificate?: string;
 }
+export interface ReusedReceipt {
+  nodeId: string;
+  sourceRunId: string;
+  sourceStepId: string;
+  remoteRef: string;
+  resolvedPayload: Record<string, Value>;
+}
 export interface ExecutionStep extends Step {
+  reusedFrom?: ReusedReceipt;
+  /** Explanation only; eligibility still uses recorded effect evidence. */
+  failureReason?: "remote_refusal" | "manual_no_effect" | "retry_stopped";
+  failureEventSequence?: number;
   key: string;
-  status: "ready" | "dispatching" | "applied" | "unknown" | "failed" | "skipped";
+  status: "ready" | "dispatching" | "applied" | "unknown" | "failed" | "skipped" | "reused";
   skipReason?: "dependency_failed" | "run_stopped";
   blockedBy?: string;
   /** Frozen dispatch inputs reused for reconciliation and retries. */
   resolvedPayload?: Record<string, Value>;
   remoteRef?: string;
 }
+/** Caller-verified evidence, not evidence independently verified by this library. */
+export type ManualDecision = { kind: "applied"; remoteRef: string }
+  | { kind: "no_effect"; next: "retry" | "stop" }
+  | { kind: "close_unresolved" };
+export interface Adjudication {
+  /** Unique command identity within this run, for safe resubmission. */
+  requestId: string;
+  /** Last observed event sequence (not the draft version). */
+  expectedSequence: number;
+  actor: string;
+  /** Reference to externally retained verification evidence. */
+  evidence: string;
+  note: string;
+  decision: ManualDecision;
+}
+/** Trusted synchronous epoch-millisecond clock; sequence remains the ordering authority. */
+export type Clock = () => number;
+export interface StopRetry {
+  requestId: string;
+  expectedSequence: number;
+  actor: string;
+  reason: string;
+}
+/** Explicit ownership transfer; does not authorize a new remote effect. */
+export interface RecoveryRequest extends StopRetry {}
+/** Trusted caller confirms this is independent work, not a retry of unresolved effects. */
+export interface ImportConfirmedRequest {
+  requestId: string;
+  expectedSequence: number;
+  actor: string;
+  evidence: string;
+  purpose: string;
+  independentWork: true;
+}
 export interface Event {
   sequence: number;
   stepId: string;
-  kind: "dispatching" | "applied" | "unknown" | "not_applied" | "no_effect" | "reconciling" | "skipped";
+  kind: "dispatching" | "applied" | "unknown" | "not_applied" | "no_effect" | "reconciling" | "skipped" | "adjudicated" | "reused" | "retry_stopped" | "recovery_claimed";
+  recovery?: { command: RecoveryRequest; previousOwner: string; owner: string };
+  stopRetry?: StopRetry;
+  reusedFrom?: ReusedReceipt;
+  adjudication?: Adjudication;
+  recordedAt: string;
   reason?: string;
   retryable?: boolean;
 }
@@ -70,13 +122,15 @@ export interface ExecutionBinding {
   executorVersion: string;
   target: string;
   planDigest: string;
+  continuationDigest?: string;
+  importDigest?: string;
 }
 export interface Run {
   binding?: ExecutionBinding;
   id: string;
   draftId: string;
   version: number;
-  state: "running" | "unknown" | "blocked" | "failed" | "published";
+  state: "running" | "unknown" | "blocked" | "failed" | "published" | "closed";
   steps: ExecutionStep[];
   events: Event[];
 }

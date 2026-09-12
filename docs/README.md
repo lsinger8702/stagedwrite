@@ -32,3 +32,9 @@ StagedWrite 的主体是可嵌入业务程序的 TypeScript 库。开发者提�
 Stripe 实验：[005：测试 Customer 与恢复验证](design/005-stripe-adapter-experiment.md)，代码/离线契约完成，真实账号联调待验证。
 
 图执行桥：[006：固定计划、发布与恢复](design/006-graph-execution.md)，已实现进程内闭环。
+
+- [人工核对与不确定执行的关闭](design/007-manual-reconciliation.md)
+- [部分创建成功后的派生](design/008-partial-continuation.md)
+- [停止重试与事件时间](design/009-stop-retry-and-event-time.md)
+- [M4：SQLite 草稿与预检持久化](design/010-draft-storage.md)
+- [M5：固定计划与执行事实持久化](design/011-execution-storage.md)

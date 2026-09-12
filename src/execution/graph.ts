@@ -1,7 +1,7 @@
 import type { GraphDraft } from "../graph/types.js";
 import type { DefinitionSelector } from "../registry/types.js";
 import type { DefinitionRegistry } from "../registry/registry.js";
-import type { Step, Adapter } from "../types.js";
+import type { Step, Adapter, Clock, Run } from "../types.js";
 import { deepFreeze } from "../registry/json.js";
 import { validatePlan } from "./plan.js";
 import { ExecutionRuntime } from "./runtime.js";
@@ -21,7 +21,7 @@ export interface BoundExecutor {
   runtime: ExecutionRuntime;
 }
 const key = (selector: DefinitionSelector) => JSON.stringify([selector.type, selector.typeVersion]);
-export function assembleExecutors(registry: DefinitionRegistry, input: readonly GraphExecutor[]): Map<string, BoundExecutor> {
+export function assembleExecutors(registry: DefinitionRegistry, input: readonly GraphExecutor[], clock?: Clock, persist?: (run: Run) => void): Map<string, BoundExecutor> {
   if (!Array.isArray(input)) throw new Error("INVALID_EXECUTOR");
   const entries = new Map<string, BoundExecutor>();
   for (const executor of input) {
@@ -37,12 +37,18 @@ export function assembleExecutors(registry: DefinitionRegistry, input: readonly 
       reconcile = async () => ({ kind: "unknown", reason: `Recovery unsupported: ${reason}` });
     } else throw new Error("RECOVERY_CAPABILITY_REQUIRED");
     entries.set(key(executor), Object.freeze({ id: executor.id, version: executor.version, target: executor.target,
-      plan: executor.plan.bind(executor), runtime: new ExecutionRuntime({ apply: executor.apply.bind(executor), reconcile }) }));
+      plan: executor.plan.bind(executor), runtime: new ExecutionRuntime({ apply: executor.apply.bind(executor), reconcile }, clock, persist) }));
   }
   for (const selector of registry.selectors()) if (!entries.has(key(selector))) throw new Error("EXECUTOR_REQUIRED");
   return entries;
 }
 export const executorFor = (entries: Map<string, BoundExecutor>, selector: DefinitionSelector): BoundExecutor => entries.get(key(selector))!;
 export function fixedPlan(executor: BoundExecutor, draft: GraphDraft): Step[] {
-  return validatePlan(executor.plan(deepFreeze(structuredClone(draft))));
+  const plan = validatePlan(executor.plan(deepFreeze(structuredClone(draft))));
+  const mapped = new Set<string>();
+  for (const step of plan) if (step.effect) {
+    if (!Object.hasOwn(draft.nodes, step.effect.nodeId) || mapped.has(step.effect.nodeId)) throw new Error("INVALID_EFFECT_MAPPING");
+    mapped.add(step.effect.nodeId);
+  }
+  return plan;
 }
