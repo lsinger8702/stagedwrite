@@ -1,7 +1,7 @@
+import type { EditBatch } from "../edit/protocol.js";
 import type { Json } from "../registry/json.js";
-import type { GraphDraft, GraphNode, GraphOp } from "../graph/types.js";
-import type { Diagnostic, Field } from "../types.js";
-import type { DefinitionSelector } from "../registry/types.js";
+import type { GraphDraft, GraphNode } from "../graph/types.js";
+import type { Diagnostic } from "../types.js";
 
 /** Paths are JSON Pointers from the graph root, including related locations. */
 export interface GraphCandidate {
@@ -10,13 +10,13 @@ export interface GraphCandidate {
   message?: string;
   metadata?: Record<string, Json>;
   /** Optional, complete edit batch for selecting this candidate; never applied by preflight. */
-  repairOps?: readonly GraphOp[];
+  repairOps?: EditBatch;
 }
 export interface GraphRepair {
   id?: string;
   message: string;
   /** One alternative atomic batch, not instructions to concatenate all alternatives. */
-  ops: readonly GraphOp[];
+  ops: EditBatch;
 }
 export interface GraphDiagnostic extends Diagnostic {
   candidates?: readonly GraphCandidate[];
@@ -29,21 +29,6 @@ export interface GraphDiagnostic extends Diagnostic {
   retryAfterSeconds?: number;
   metadata?: Record<string, Json>;
 }
-export interface GraphRule extends DefinitionSelector {
-  id: string;
-  version: string;
-  /** Trusted, pure, synchronous callback; diagnoses a frozen current draft, optionally suggesting edits without choosing or applying them. */
-  check: (draft: GraphDraft) => readonly GraphDiagnostic[];
-}
-/** The application owns long-running work and deduplication; each callback checks it once. */
-export interface AsyncGraphRule extends DefinitionSelector {
-  id: string;
-  version: string;
-  check: (draft: GraphDraft, context: { signal: AbortSignal }) => Promise<AsyncRuleResult>;
-}
-export type AsyncRuleResult =
-  | { status: "complete"; diagnostics: readonly GraphDiagnostic[] }
-  | { status: "pending"; message: string; retryAfterSeconds?: number; diagnostics?: readonly GraphDiagnostic[] };
 export interface PendingRule {
   ruleId: string;
   ruleVersion: string;
@@ -55,13 +40,13 @@ export interface SourcedGraphDiagnostic extends GraphDiagnostic {
   source: { kind: "builtin"; version: string } | { kind: "rule" | "executor"; id: string; version: string };
 }
 /** Preview-only state: reset/absent fields become explicit undeclared entries. */
-export type PreviewField = Field | { kind: "undeclared" };
+export type PreviewField = { kind: "value"; value: Json } | { kind: "clear" } | { kind: "undeclared" };
 export interface GraphDraftPreview extends Omit<GraphDraft, "nodes"> {
   nodes: Record<string, Omit<GraphNode, "fields"> & { fields: Record<string, PreviewField> }>;
 }
 export interface GraphCheck {
   /** Response contract version, separate from execution rule identity. */
-  formatVersion: 2;
+  formatVersion: 3;
   scope: "draft" | "execution";
   certificate?: string;
   execution?: import("../types.js").ExecutionBinding;

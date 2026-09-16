@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-09-16T07:00:33.383Z",
+  "recordedAt": "2026-09-16T12:09:17.226Z",
   "runtime": "v24.19.0",
   "environment": "Real library + temporary SQLite; simulated remote; no HTTP or LLM calls.",
   "registration": {
@@ -85,7 +85,9 @@
           ],
           "to": [
             "task"
-          ]
+          ],
+          "ownership": "owned",
+          "cardinality": "many"
         }
       }
     },
@@ -95,21 +97,21 @@
         "typeVersion": "2",
         "id": "project.capacity",
         "version": "2",
-        "implementation": "draft => {\n            const issues = [];\n            for (const project of Object.values(draft.graph.nodes).filter(n => n.nodeType === \"project\")) {\n                const tasks = tasksFor(draft, project), capacity = value(project, \"capacityHours\");\n                const hours = tasks.map(task => value(task, \"estimateHours\"));\n                if (typeof capacity !== \"number\" || hours.some(h => typeof h !== \"number\"))\n                    continue;\n                const total = hours.reduce((a, b) => a + b, 0);\n                if (total > capacity)\n                    issues.push({ code: \"project.capacity_exceeded\", path: at(project.id, \"capacityHours\"),\n                        message: `项目“${value(project, \"name\")}”容量为 ${capacity} 小时，但 ${tasks.map(task => `“${value(task, \"name\")}”${value(task, \"estimateHours\")} 小时`).join(\"、\")}，合计 ${total} 小时，超出 ${total - capacity} 小时。`,\n                        hint: \"可以缩减任务范围、将部分工作移到下一期，或在用户允许时增加容量；请根据用户意图选择。\",\n                        related: tasks.map(task => at(task.id, \"estimateHours\")),\n                        stage: \"work-planning\", metadata: { capacityHours: capacity, totalHours: total, excessHours: total - capacity, unit: \"hours\" },\n                        repairs: [{ id: \"expand-capacity\", message: \"若用户允许追加容量，可提高到当前任务总工时；这不会解决日期或负责人问题。\",\n                                ops: [{ op: \"set\", nodeId: project.id, path: \"/capacityHours\", value: total }] }] });\n            }\n            return issues;\n        }"
+        "implementation": "draft => {\n            const issues = [];\n            for (const project of Object.values(draft.graph.nodes).filter(n => n.nodeType === \"project\")) {\n                const tasks = tasksFor(draft, project), capacity = value(project, \"capacityHours\");\n                const hours = tasks.map(task => value(task, \"estimateHours\"));\n                if (typeof capacity !== \"number\" || hours.some(h => typeof h !== \"number\"))\n                    continue;\n                const total = hours.reduce((a, b) => a + b, 0);\n                if (total > capacity)\n                    issues.push({ code: \"project.capacity_exceeded\", path: at(project.id, \"capacityHours\"),\n                        message: `项目“${value(project, \"name\")}”容量为 ${capacity} 小时，但 ${tasks.map(task => `“${value(task, \"name\")}”${value(task, \"estimateHours\")} 小时`).join(\"、\")}，合计 ${total} 小时，超出 ${total - capacity} 小时。`,\n                        hint: \"可以缩减任务范围、将部分工作移到下一期，或在用户允许时增加容量；请根据用户意图选择。\",\n                        related: tasks.map(task => at(task.id, \"estimateHours\")),\n                        stage: \"work-planning\", metadata: { capacityHours: capacity, totalHours: total, excessHours: total - capacity, unit: \"hours\" },\n                        repairs: [{ id: \"expand-capacity\", message: \"若用户允许追加容量，可提高到当前任务总工时；这不会解决日期或负责人问题。\",\n                                ops: { patches: [{ op: \"set\", ref: project.id, scope: \"canonical\", path: \"/capacityHours\", value: total }] } }] });\n            }\n            return issues;\n        }"
       },
       {
         "type": "example.project-tasks",
         "typeVersion": "2",
         "id": "task.deadline",
         "version": "2",
-        "implementation": "draft => {\n            const issues = [];\n            for (const project of Object.values(draft.graph.nodes).filter(n => n.nodeType === \"project\"))\n                for (const task of tasksFor(draft, project)) {\n                    const deadline = value(project, \"deadlineDay\"), due = value(task, \"dueDay\");\n                    if (typeof deadline === \"number\" && typeof due === \"number\" && due > deadline)\n                        issues.push({\n                            code: \"task.after_project_deadline\", path: at(task.id, \"dueDay\"),\n                            message: `任务“${value(task, \"name\")}”安排在第 ${due} 天完成，晚于所属项目的第 ${deadline} 天截止日。`,\n                            hint: \"可以提前该任务、调整项目截止日，或将任务移到下一期；不要自行假设用户同意延期。\",\n                            related: [at(project.id, \"deadlineDay\")],\n                            repairs: [\n                                { id: \"earlier-task\", message: \"若任务可以提前，将它安排到项目截止日。\", ops: [{ op: \"set\", nodeId: task.id, path: \"/dueDay\", value: deadline }] },\n                                { id: \"later-project\", message: \"若用户接受整个项目延期，将项目截止日延到该任务完成日。\", ops: [{ op: \"set\", nodeId: project.id, path: \"/deadlineDay\", value: due }] }\n                            ]\n                        });\n                }\n            return issues;\n        }"
+        "implementation": "draft => {\n            const issues = [];\n            for (const project of Object.values(draft.graph.nodes).filter(n => n.nodeType === \"project\"))\n                for (const task of tasksFor(draft, project)) {\n                    const deadline = value(project, \"deadlineDay\"), due = value(task, \"dueDay\");\n                    if (typeof deadline === \"number\" && typeof due === \"number\" && due > deadline)\n                        issues.push({\n                            code: \"task.after_project_deadline\", path: at(task.id, \"dueDay\"),\n                            message: `任务“${value(task, \"name\")}”安排在第 ${due} 天完成，晚于所属项目的第 ${deadline} 天截止日。`,\n                            hint: \"可以提前该任务、调整项目截止日，或将任务移到下一期；不要自行假设用户同意延期。\",\n                            related: [at(project.id, \"deadlineDay\")],\n                            repairs: [\n                                { id: \"earlier-task\", message: \"若任务可以提前，将它安排到项目截止日。\", ops: { patches: [{ op: \"set\", ref: task.id, scope: \"canonical\", path: \"/dueDay\", value: deadline }] } },\n                                { id: \"later-project\", message: \"若用户接受整个项目延期，将项目截止日延到该任务完成日。\", ops: { patches: [{ op: \"set\", ref: project.id, scope: \"canonical\", path: \"/deadlineDay\", value: due }] } }\n                            ]\n                        });\n                }\n            return issues;\n        }"
       },
       {
         "type": "example.project-tasks",
         "typeVersion": "2",
         "id": "task.urgent-owner",
         "version": "2",
-        "implementation": "draft => {\n            const issues = [];\n            for (const task of Object.values(draft.graph.nodes).filter(n => n.nodeType === \"task\")) {\n                const owner = value(task, \"owner\");\n                if (value(task, \"priority\") === \"urgent\" && (typeof owner !== \"string\" || !owner.trim()))\n                    issues.push({\n                        code: \"task.urgent_owner_required\", path: at(task.id, \"owner\"),\n                        message: `任务“${value(task, \"name\")}”优先级为 urgent，但负责人${draft.fieldIntents[task.id]?.[\"/owner\"]?.kind === \"remove\" ? \"被明确清空\" : \"没有有效值\"}；紧急任务必须有负责人。`,\n                        hint: \"指定能接手的负责人，或在用户允许时降低优先级；候选人仅供选择，不代表已获授权分配。\",\n                        candidates: [\n                            { value: \"lin\", label: \"林\", message: \"本期可以承接文档任务（虚构候选）\", metadata: { availableHours: 8, skills: [\"documentation\"] },\n                                repairOps: [{ op: \"set\", nodeId: task.id, path: \"/owner\", value: \"lin\" }] },\n                            { value: \"chen\", label: \"陈\", message: \"本期可以承接评审任务（虚构候选）\", metadata: { availableHours: 4, skills: [\"review\"] },\n                                repairOps: [{ op: \"set\", nodeId: task.id, path: \"/owner\", value: \"chen\" }] }\n                        ],\n                        excludedCandidates: [{ value: \"zhou\", label: \"周\", message: \"本期不可参与（虚构约束）\", metadata: { available: false } }],\n                        constraintIds: [\"demo-current-period-availability\"],\n                        repairs: [{ id: \"lower-priority\", message: \"只有用户同意降低优先级时，才考虑保留负责人清空状态并改为普通任务。\",\n                                ops: [{ op: \"set\", nodeId: task.id, path: \"/priority\", value: \"normal\" }] }],\n                        related: [at(task.id, \"priority\")]\n                    });\n            }\n            return issues;\n        }"
+        "implementation": "draft => {\n            const issues = [];\n            for (const task of Object.values(draft.graph.nodes).filter(n => n.nodeType === \"task\")) {\n                const owner = value(task, \"owner\");\n                if (value(task, \"priority\") === \"urgent\" && (typeof owner !== \"string\" || !owner.trim()))\n                    issues.push({\n                        code: \"task.urgent_owner_required\", path: at(task.id, \"owner\"),\n                        message: `任务“${value(task, \"name\")}”优先级为 urgent，但负责人${draft.fieldIntents[task.id]?.[\"/owner\"]?.kind === \"remove\" ? \"被明确清空\" : \"没有有效值\"}；紧急任务必须有负责人。`,\n                        hint: \"指定能接手的负责人，或在用户允许时降低优先级；候选人仅供选择，不代表已获授权分配。\",\n                        candidates: [\n                            { value: \"lin\", label: \"林\", message: \"本期可以承接文档任务（虚构候选）\", metadata: { availableHours: 8, skills: [\"documentation\"] },\n                                repairOps: { patches: [{ op: \"set\", ref: task.id, scope: \"canonical\", path: \"/owner\", value: \"lin\" }] } },\n                            { value: \"chen\", label: \"陈\", message: \"本期可以承接评审任务（虚构候选）\", metadata: { availableHours: 4, skills: [\"review\"] },\n                                repairOps: { patches: [{ op: \"set\", ref: task.id, scope: \"canonical\", path: \"/owner\", value: \"chen\" }] } }\n                        ],\n                        excludedCandidates: [{ value: \"zhou\", label: \"周\", message: \"本期不可参与（虚构约束）\", metadata: { available: false } }],\n                        constraintIds: [\"demo-current-period-availability\"],\n                        repairs: [{ id: \"lower-priority\", message: \"只有用户同意降低优先级时，才考虑保留负责人清空状态并改为普通任务。\",\n                                ops: { patches: [{ op: \"set\", ref: task.id, scope: \"canonical\", path: \"/priority\", value: \"normal\" }] } }],\n                        related: [at(task.id, \"priority\")]\n                    });\n            }\n            return issues;\n        }"
       }
     ],
     "asyncRules": [
@@ -125,32 +127,38 @@
   "asyncScenario": "异步规则返回 pending，上游重入预检。测试驱动模拟外部任务完成，没有实际等待或启动后台任务。",
   "executionRepairIntent": "首次 publish 返回负责人不可用诊断；调用方选择候选 OP 修复后 resume。同 Run 的后续超时再次 resume 查证，成功部分不重发。",
   "userIntent": "项目容量保持 16 小时，截止日保持第 20 天；两个任务本期各交付 8 小时范围的最小版本；快速入门仍为紧急任务，由林负责并在第 20 天完成。",
-  "chosenOps": [
-    {
-      "op": "set",
-      "nodeId": "task-1",
-      "path": "/estimateHours",
-      "value": 8
-    },
-    {
-      "op": "set",
-      "nodeId": "task-2",
-      "path": "/estimateHours",
-      "value": 8
-    },
-    {
-      "op": "set",
-      "nodeId": "task-1",
-      "path": "/dueDay",
-      "value": 20
-    },
-    {
-      "op": "set",
-      "nodeId": "task-1",
-      "path": "/owner",
-      "value": "lin"
-    }
-  ],
+  "chosenOps": {
+    "patches": [
+      {
+        "op": "set",
+        "ref": "node_00000000-0000-4000-8000-000000000004",
+        "scope": "canonical",
+        "path": "/estimateHours",
+        "value": 8
+      },
+      {
+        "op": "set",
+        "ref": "node_00000000-0000-4000-8000-000000000006",
+        "scope": "canonical",
+        "path": "/estimateHours",
+        "value": 8
+      },
+      {
+        "op": "set",
+        "ref": "node_00000000-0000-4000-8000-000000000004",
+        "scope": "canonical",
+        "path": "/dueDay",
+        "value": 20
+      },
+      {
+        "op": "set",
+        "ref": "node_00000000-0000-4000-8000-000000000004",
+        "scope": "canonical",
+        "path": "/owner",
+        "value": "lin"
+      }
+    ]
+  },
   "steps": [
     {
       "method": "create",
@@ -161,179 +169,48 @@
           "typeVersion": "2"
         },
         {
-          "nodes": {
-            "project-1": {
-              "id": "project-1",
+          "roots": [
+            {
               "nodeType": "project",
               "fields": {
                 "name": "文档发布",
                 "capacityHours": 16,
                 "deadlineDay": 20
-              }
-            },
-            "task-1": {
-              "id": "task-1",
-              "nodeType": "task",
-              "fields": {
-                "name": "编写快速入门",
-                "estimateHours": 12,
-                "dueDay": 22,
-                "priority": "urgent",
-                "owner": null
-              }
-            },
-            "task-2": {
-              "id": "task-2",
-              "nodeType": "task",
-              "fields": {
-                "name": "评审使用示例",
-                "estimateHours": 10,
-                "dueDay": 18,
-                "priority": "normal",
-                "owner": "chen"
+              },
+              "relations": {
+                "contains": [
+                  {
+                    "nodeType": "task",
+                    "fields": {
+                      "name": "编写快速入门",
+                      "estimateHours": 12,
+                      "dueDay": 22,
+                      "priority": "urgent",
+                      "owner": null
+                    }
+                  },
+                  {
+                    "nodeType": "task",
+                    "fields": {
+                      "name": "评审使用示例",
+                      "estimateHours": 10,
+                      "dueDay": 18,
+                      "priority": "normal",
+                      "owner": "chen"
+                    }
+                  }
+                ]
               }
             }
-          },
-          "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
-            },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
-            }
-          }
+          ]
         }
       ],
       "output": {
-        "graph": {
-          "nodes": {
-            "project-1": {
-              "id": "project-1",
-              "nodeType": "project",
-              "fields": {
-                "name": "文档发布",
-                "capacityHours": 16,
-                "deadlineDay": 20
-              }
-            },
-            "task-1": {
-              "id": "task-1",
-              "nodeType": "task",
-              "fields": {
-                "name": "编写快速入门",
-                "estimateHours": 12,
-                "dueDay": 22,
-                "priority": "urgent",
-                "owner": null
-              }
-            },
-            "task-2": {
-              "id": "task-2",
-              "nodeType": "task",
-              "fields": {
-                "name": "评审使用示例",
-                "estimateHours": 10,
-                "dueDay": 18,
-                "priority": "normal",
-                "owner": "chen"
-              }
-            }
-          },
-          "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
-            },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
-            }
-          }
-        },
-        "fieldIntents": {
-          "project-1": {
-            "/name": {
-              "kind": "set",
-              "value": "文档发布"
-            },
-            "/capacityHours": {
-              "kind": "set",
-              "value": 16
-            },
-            "/deadlineDay": {
-              "kind": "set",
-              "value": 20
-            }
-          },
-          "task-1": {
-            "/name": {
-              "kind": "set",
-              "value": "编写快速入门"
-            },
-            "/estimateHours": {
-              "kind": "set",
-              "value": 12
-            },
-            "/dueDay": {
-              "kind": "set",
-              "value": 22
-            },
-            "/priority": {
-              "kind": "set",
-              "value": "urgent"
-            },
-            "/owner": {
-              "kind": "set",
-              "value": null
-            }
-          },
-          "task-2": {
-            "/name": {
-              "kind": "set",
-              "value": "评审使用示例"
-            },
-            "/estimateHours": {
-              "kind": "set",
-              "value": 10
-            },
-            "/dueDay": {
-              "kind": "set",
-              "value": 18
-            },
-            "/priority": {
-              "kind": "set",
-              "value": "normal"
-            },
-            "/owner": {
-              "kind": "set",
-              "value": "chen"
-            }
-          }
-        },
-        "formatVersion": 3,
-        "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
-        "version": 0,
-        "type": "example.project-tasks",
-        "typeVersion": "2",
-        "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
-        "status": "pending",
-        "currentRunId": null,
-        "targetId": null,
-        "initialSnapshot": {
+        "draft": {
           "graph": {
             "nodes": {
-              "project-1": {
-                "id": "project-1",
+              "node_00000000-0000-4000-8000-000000000003": {
+                "id": "node_00000000-0000-4000-8000-000000000003",
                 "nodeType": "project",
                 "fields": {
                   "name": "文档发布",
@@ -341,8 +218,8 @@
                   "deadlineDay": 20
                 }
               },
-              "task-1": {
-                "id": "task-1",
+              "node_00000000-0000-4000-8000-000000000004": {
+                "id": "node_00000000-0000-4000-8000-000000000004",
                 "nodeType": "task",
                 "fields": {
                   "name": "编写快速入门",
@@ -352,8 +229,8 @@
                   "owner": null
                 }
               },
-              "task-2": {
-                "id": "task-2",
+              "node_00000000-0000-4000-8000-000000000006": {
+                "id": "node_00000000-0000-4000-8000-000000000006",
                 "nodeType": "task",
                 "fields": {
                   "name": "评审使用示例",
@@ -365,22 +242,22 @@
               }
             },
             "edges": {
-              "contains-1": {
-                "id": "contains-1",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-1"
+              "edge_00000000-0000-4000-8000-000000000005": {
+                "id": "edge_00000000-0000-4000-8000-000000000005",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000004",
+                "relationType": "contains"
               },
-              "contains-2": {
-                "id": "contains-2",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-2"
+              "edge_00000000-0000-4000-8000-000000000007": {
+                "id": "edge_00000000-0000-4000-8000-000000000007",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000006",
+                "relationType": "contains"
               }
             }
           },
           "fieldIntents": {
-            "project-1": {
+            "node_00000000-0000-4000-8000-000000000003": {
               "/name": {
                 "kind": "set",
                 "value": "文档发布"
@@ -394,7 +271,7 @@
                 "value": 20
               }
             },
-            "task-1": {
+            "node_00000000-0000-4000-8000-000000000004": {
               "/name": {
                 "kind": "set",
                 "value": "编写快速入门"
@@ -416,7 +293,7 @@
                 "value": null
               }
             },
-            "task-2": {
+            "node_00000000-0000-4000-8000-000000000006": {
               "/name": {
                 "kind": "set",
                 "value": "评审使用示例"
@@ -438,16 +315,150 @@
                 "value": "chen"
               }
             }
+          },
+          "tombstones": {
+            "nodes": [],
+            "edges": []
+          },
+          "formatVersion": 3,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "version": 0,
+          "type": "example.project-tasks",
+          "typeVersion": "2",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
+          "status": "pending",
+          "currentRunId": null,
+          "targetId": null,
+          "initialSnapshot": {
+            "graph": {
+              "nodes": {
+                "node_00000000-0000-4000-8000-000000000003": {
+                  "id": "node_00000000-0000-4000-8000-000000000003",
+                  "nodeType": "project",
+                  "fields": {
+                    "name": "文档发布",
+                    "capacityHours": 16,
+                    "deadlineDay": 20
+                  }
+                },
+                "node_00000000-0000-4000-8000-000000000004": {
+                  "id": "node_00000000-0000-4000-8000-000000000004",
+                  "nodeType": "task",
+                  "fields": {
+                    "name": "编写快速入门",
+                    "estimateHours": 12,
+                    "dueDay": 22,
+                    "priority": "urgent",
+                    "owner": null
+                  }
+                },
+                "node_00000000-0000-4000-8000-000000000006": {
+                  "id": "node_00000000-0000-4000-8000-000000000006",
+                  "nodeType": "task",
+                  "fields": {
+                    "name": "评审使用示例",
+                    "estimateHours": 10,
+                    "dueDay": 18,
+                    "priority": "normal",
+                    "owner": "chen"
+                  }
+                }
+              },
+              "edges": {
+                "edge_00000000-0000-4000-8000-000000000005": {
+                  "id": "edge_00000000-0000-4000-8000-000000000005",
+                  "from": "node_00000000-0000-4000-8000-000000000003",
+                  "to": "node_00000000-0000-4000-8000-000000000004",
+                  "relationType": "contains"
+                },
+                "edge_00000000-0000-4000-8000-000000000007": {
+                  "id": "edge_00000000-0000-4000-8000-000000000007",
+                  "from": "node_00000000-0000-4000-8000-000000000003",
+                  "to": "node_00000000-0000-4000-8000-000000000006",
+                  "relationType": "contains"
+                }
+              }
+            },
+            "fieldIntents": {
+              "node_00000000-0000-4000-8000-000000000003": {
+                "/name": {
+                  "kind": "set",
+                  "value": "文档发布"
+                },
+                "/capacityHours": {
+                  "kind": "set",
+                  "value": 16
+                },
+                "/deadlineDay": {
+                  "kind": "set",
+                  "value": 20
+                }
+              },
+              "node_00000000-0000-4000-8000-000000000004": {
+                "/name": {
+                  "kind": "set",
+                  "value": "编写快速入门"
+                },
+                "/estimateHours": {
+                  "kind": "set",
+                  "value": 12
+                },
+                "/dueDay": {
+                  "kind": "set",
+                  "value": 22
+                },
+                "/priority": {
+                  "kind": "set",
+                  "value": "urgent"
+                },
+                "/owner": {
+                  "kind": "set",
+                  "value": null
+                }
+              },
+              "node_00000000-0000-4000-8000-000000000006": {
+                "/name": {
+                  "kind": "set",
+                  "value": "评审使用示例"
+                },
+                "/estimateHours": {
+                  "kind": "set",
+                  "value": 10
+                },
+                "/dueDay": {
+                  "kind": "set",
+                  "value": 18
+                },
+                "/priority": {
+                  "kind": "set",
+                  "value": "normal"
+                },
+                "/owner": {
+                  "kind": "set",
+                  "value": "chen"
+                }
+              }
+            }
+          },
+          "publishedArtifactId": null,
+          "lastPublishedAt": null,
+          "createdAt": "2026-09-16T12:09:17.186Z",
+          "updatedAt": "2026-09-16T12:09:17.186Z"
+        },
+        "createdRefs": [
+          {
+            "path": "/roots/0",
+            "ref": "node_00000000-0000-4000-8000-000000000003"
+          },
+          {
+            "path": "/roots/0/relations/contains/0",
+            "ref": "node_00000000-0000-4000-8000-000000000004"
+          },
+          {
+            "path": "/roots/0/relations/contains/1",
+            "ref": "node_00000000-0000-4000-8000-000000000006"
           }
-        },
-        "publishedArtifactId": null,
-        "lastPublishedAt": null,
-        "tombstones": {
-          "nodes": [],
-          "edges": []
-        },
-        "createdAt": "2026-09-16T07:00:33.359Z",
-        "updatedAt": "2026-09-16T07:00:33.359Z"
+        ]
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -457,37 +468,43 @@
       "method": "edit",
       "note": "先连续修改名称，供下一步验证 reset 的固定基线。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "00000000-0000-4000-8000-000000000002",
         0,
-        [
-          {
-            "op": "set",
-            "nodeId": "project-1",
-            "path": "/name",
-            "value": "临时名称 A"
-          }
-        ]
+        {
+          "patches": [
+            {
+              "op": "set",
+              "ref": "node_00000000-0000-4000-8000-000000000003",
+              "scope": "canonical",
+              "path": "/name",
+              "value": "临时名称 A"
+            }
+          ]
+        }
       ],
       "output": {
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 1,
         "preflightRequired": true,
         "changes": [
           {
-            "opIndex": 0,
+            "inputPath": "/patches/0",
+            "op": "set",
+            "ref": "node_00000000-0000-4000-8000-000000000003",
+            "scope": "canonical",
             "target": "field",
-            "id": "project-1",
             "path": "/name",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": "文档发布"
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": "临时名称 A"
             }
           }
-        ]
+        ],
+        "createdRefs": []
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -497,37 +514,43 @@
       "method": "edit",
       "note": "先连续修改名称，供下一步验证 reset 的固定基线。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "00000000-0000-4000-8000-000000000002",
         1,
-        [
-          {
-            "op": "set",
-            "nodeId": "project-1",
-            "path": "/name",
-            "value": "临时名称 B"
-          }
-        ]
+        {
+          "patches": [
+            {
+              "op": "set",
+              "ref": "node_00000000-0000-4000-8000-000000000003",
+              "scope": "canonical",
+              "path": "/name",
+              "value": "临时名称 B"
+            }
+          ]
+        }
       ],
       "output": {
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 2,
         "preflightRequired": true,
         "changes": [
           {
-            "opIndex": 0,
+            "inputPath": "/patches/0",
+            "op": "set",
+            "ref": "node_00000000-0000-4000-8000-000000000003",
+            "scope": "canonical",
             "target": "field",
-            "id": "project-1",
             "path": "/name",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": "临时名称 A"
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": "临时名称 B"
             }
           }
-        ]
+        ],
+        "createdRefs": []
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -537,36 +560,42 @@
       "method": "edit",
       "note": "reset 回到 create 时的“文档发布”，不会回到上一版的“临时名称 A”。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "00000000-0000-4000-8000-000000000002",
         2,
-        [
-          {
-            "op": "reset",
-            "nodeId": "project-1",
-            "path": "/name"
-          }
-        ]
+        {
+          "patches": [
+            {
+              "op": "reset",
+              "ref": "node_00000000-0000-4000-8000-000000000003",
+              "scope": "canonical",
+              "path": "/name"
+            }
+          ]
+        }
       ],
       "output": {
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 3,
         "preflightRequired": true,
         "changes": [
           {
-            "opIndex": 0,
+            "inputPath": "/patches/0",
+            "op": "reset",
+            "ref": "node_00000000-0000-4000-8000-000000000003",
+            "scope": "canonical",
             "target": "field",
-            "id": "project-1",
             "path": "/name",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": "临时名称 B"
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": "文档发布"
             }
           }
-        ]
+        ],
+        "createdRefs": []
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -576,106 +605,106 @@
       "method": "preflight",
       "note": "静态规则给出 3 条具体诊断；异步检查返回 pending，无发布凭据。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69"
+        "00000000-0000-4000-8000-000000000002"
       ],
       "output": {
-        "formatVersion": 2,
+        "formatVersion": 3,
         "scope": "execution",
-        "checkId": "b49077a6-d0bf-43d0-82e5-f4674180a516",
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "checkId": "00000000-0000-4000-8000-00000000000d",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 3,
-        "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+        "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
         "rulesDigest": "sha256:stagedwrite-json-v1:e537952d66ea39a287c827339c85fd61811965985b88673d51e23a6905a11f10",
         "preview": {
-          "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+          "id": "00000000-0000-4000-8000-000000000002",
           "version": 3,
           "type": "example.project-tasks",
           "typeVersion": "2",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "文档发布"
-                },
-                "capacityHours": {
+                "/capacityHours": {
                   "kind": "value",
                   "value": 16
                 },
-                "deadlineDay": {
+                "/deadlineDay": {
                   "kind": "value",
                   "value": 20
+                },
+                "/name": {
+                  "kind": "value",
+                  "value": "文档发布"
                 }
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "编写快速入门"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 12
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 22
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "urgent"
+                  "value": 12
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "编写快速入门"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": null
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "urgent"
                 }
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "评审使用示例"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 10
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 18
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "normal"
+                  "value": 10
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "评审使用示例"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "normal"
                 }
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           },
           "tombstones": {
@@ -687,12 +716,12 @@
         "diagnostics": [
           {
             "code": "project.capacity_exceeded",
-            "path": "/nodes/project-1/fields/capacityHours",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000003/fields/capacityHours",
             "message": "项目“文档发布”容量为 16 小时，但 “编写快速入门”12 小时、“评审使用示例”10 小时，合计 22 小时，超出 6 小时。",
             "hint": "可以缩减任务范围、将部分工作移到下一期，或在用户允许时增加容量；请根据用户意图选择。",
             "related": [
-              "/nodes/task-1/fields/estimateHours",
-              "/nodes/task-2/fields/estimateHours"
+              "/nodes/node_00000000-0000-4000-8000-000000000004/fields/estimateHours",
+              "/nodes/node_00000000-0000-4000-8000-000000000006/fields/estimateHours"
             ],
             "stage": "work-planning",
             "metadata": {
@@ -705,14 +734,17 @@
               {
                 "id": "expand-capacity",
                 "message": "若用户允许追加容量，可提高到当前任务总工时；这不会解决日期或负责人问题。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "project-1",
-                    "path": "/capacityHours",
-                    "value": 22
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000003",
+                      "scope": "canonical",
+                      "path": "/capacityHours",
+                      "value": 22
+                    }
+                  ]
+                }
               }
             ],
             "severity": "error",
@@ -724,36 +756,42 @@
           },
           {
             "code": "task.after_project_deadline",
-            "path": "/nodes/task-1/fields/dueDay",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/dueDay",
             "message": "任务“编写快速入门”安排在第 22 天完成，晚于所属项目的第 20 天截止日。",
             "hint": "可以提前该任务、调整项目截止日，或将任务移到下一期；不要自行假设用户同意延期。",
             "related": [
-              "/nodes/project-1/fields/deadlineDay"
+              "/nodes/node_00000000-0000-4000-8000-000000000003/fields/deadlineDay"
             ],
             "repairs": [
               {
                 "id": "earlier-task",
                 "message": "若任务可以提前，将它安排到项目截止日。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/dueDay",
-                    "value": 20
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/dueDay",
+                      "value": 20
+                    }
+                  ]
+                }
               },
               {
                 "id": "later-project",
                 "message": "若用户接受整个项目延期，将项目截止日延到该任务完成日。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "project-1",
-                    "path": "/deadlineDay",
-                    "value": 22
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000003",
+                      "scope": "canonical",
+                      "path": "/deadlineDay",
+                      "value": 22
+                    }
+                  ]
+                }
               }
             ],
             "severity": "error",
@@ -765,7 +803,7 @@
           },
           {
             "code": "task.urgent_owner_required",
-            "path": "/nodes/task-1/fields/owner",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
             "message": "任务“编写快速入门”优先级为 urgent，但负责人没有有效值；紧急任务必须有负责人。",
             "hint": "指定能接手的负责人，或在用户允许时降低优先级；候选人仅供选择，不代表已获授权分配。",
             "candidates": [
@@ -779,14 +817,17 @@
                     "documentation"
                   ]
                 },
-                "repairOps": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/owner",
-                    "value": "lin"
-                  }
-                ]
+                "repairOps": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/owner",
+                      "value": "lin"
+                    }
+                  ]
+                }
               },
               {
                 "value": "chen",
@@ -798,14 +839,17 @@
                     "review"
                   ]
                 },
-                "repairOps": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/owner",
-                    "value": "chen"
-                  }
-                ]
+                "repairOps": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/owner",
+                      "value": "chen"
+                    }
+                  ]
+                }
               }
             ],
             "excludedCandidates": [
@@ -825,18 +869,21 @@
               {
                 "id": "lower-priority",
                 "message": "只有用户同意降低优先级时，才考虑保留负责人清空状态并改为普通任务。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/priority",
-                    "value": "normal"
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/priority",
+                      "value": "normal"
+                    }
+                  ]
+                }
               }
             ],
             "related": [
-              "/nodes/task-1/fields/priority"
+              "/nodes/node_00000000-0000-4000-8000-000000000004/fields/priority"
             ],
             "severity": "error",
             "source": {
@@ -860,7 +907,7 @@
         {
           "method": "queryExport",
           "input": {
-            "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+            "draftId": "00000000-0000-4000-8000-000000000002",
             "version": 3
           },
           "output": {
@@ -876,106 +923,106 @@
       "method": "preflight",
       "note": "外部检查完成，仍有 3 条业务问题。完整 preview、message、候选值和 repair OP 都来自实际检查。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69"
+        "00000000-0000-4000-8000-000000000002"
       ],
       "output": {
-        "formatVersion": 2,
+        "formatVersion": 3,
         "scope": "execution",
-        "checkId": "202963c5-046c-42a1-89a8-e1fc84198522",
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "checkId": "00000000-0000-4000-8000-000000000010",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 3,
-        "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+        "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
         "rulesDigest": "sha256:stagedwrite-json-v1:e537952d66ea39a287c827339c85fd61811965985b88673d51e23a6905a11f10",
         "preview": {
-          "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+          "id": "00000000-0000-4000-8000-000000000002",
           "version": 3,
           "type": "example.project-tasks",
           "typeVersion": "2",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "文档发布"
-                },
-                "capacityHours": {
+                "/capacityHours": {
                   "kind": "value",
                   "value": 16
                 },
-                "deadlineDay": {
+                "/deadlineDay": {
                   "kind": "value",
                   "value": 20
+                },
+                "/name": {
+                  "kind": "value",
+                  "value": "文档发布"
                 }
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "编写快速入门"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 12
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 22
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "urgent"
+                  "value": 12
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "编写快速入门"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": null
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "urgent"
                 }
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "评审使用示例"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 10
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 18
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "normal"
+                  "value": 10
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "评审使用示例"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "normal"
                 }
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           },
           "tombstones": {
@@ -987,12 +1034,12 @@
         "diagnostics": [
           {
             "code": "project.capacity_exceeded",
-            "path": "/nodes/project-1/fields/capacityHours",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000003/fields/capacityHours",
             "message": "项目“文档发布”容量为 16 小时，但 “编写快速入门”12 小时、“评审使用示例”10 小时，合计 22 小时，超出 6 小时。",
             "hint": "可以缩减任务范围、将部分工作移到下一期，或在用户允许时增加容量；请根据用户意图选择。",
             "related": [
-              "/nodes/task-1/fields/estimateHours",
-              "/nodes/task-2/fields/estimateHours"
+              "/nodes/node_00000000-0000-4000-8000-000000000004/fields/estimateHours",
+              "/nodes/node_00000000-0000-4000-8000-000000000006/fields/estimateHours"
             ],
             "stage": "work-planning",
             "metadata": {
@@ -1005,14 +1052,17 @@
               {
                 "id": "expand-capacity",
                 "message": "若用户允许追加容量，可提高到当前任务总工时；这不会解决日期或负责人问题。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "project-1",
-                    "path": "/capacityHours",
-                    "value": 22
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000003",
+                      "scope": "canonical",
+                      "path": "/capacityHours",
+                      "value": 22
+                    }
+                  ]
+                }
               }
             ],
             "severity": "error",
@@ -1024,36 +1074,42 @@
           },
           {
             "code": "task.after_project_deadline",
-            "path": "/nodes/task-1/fields/dueDay",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/dueDay",
             "message": "任务“编写快速入门”安排在第 22 天完成，晚于所属项目的第 20 天截止日。",
             "hint": "可以提前该任务、调整项目截止日，或将任务移到下一期；不要自行假设用户同意延期。",
             "related": [
-              "/nodes/project-1/fields/deadlineDay"
+              "/nodes/node_00000000-0000-4000-8000-000000000003/fields/deadlineDay"
             ],
             "repairs": [
               {
                 "id": "earlier-task",
                 "message": "若任务可以提前，将它安排到项目截止日。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/dueDay",
-                    "value": 20
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/dueDay",
+                      "value": 20
+                    }
+                  ]
+                }
               },
               {
                 "id": "later-project",
                 "message": "若用户接受整个项目延期，将项目截止日延到该任务完成日。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "project-1",
-                    "path": "/deadlineDay",
-                    "value": 22
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000003",
+                      "scope": "canonical",
+                      "path": "/deadlineDay",
+                      "value": 22
+                    }
+                  ]
+                }
               }
             ],
             "severity": "error",
@@ -1065,7 +1121,7 @@
           },
           {
             "code": "task.urgent_owner_required",
-            "path": "/nodes/task-1/fields/owner",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
             "message": "任务“编写快速入门”优先级为 urgent，但负责人没有有效值；紧急任务必须有负责人。",
             "hint": "指定能接手的负责人，或在用户允许时降低优先级；候选人仅供选择，不代表已获授权分配。",
             "candidates": [
@@ -1079,14 +1135,17 @@
                     "documentation"
                   ]
                 },
-                "repairOps": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/owner",
-                    "value": "lin"
-                  }
-                ]
+                "repairOps": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/owner",
+                      "value": "lin"
+                    }
+                  ]
+                }
               },
               {
                 "value": "chen",
@@ -1098,14 +1157,17 @@
                     "review"
                   ]
                 },
-                "repairOps": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/owner",
-                    "value": "chen"
-                  }
-                ]
+                "repairOps": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/owner",
+                      "value": "chen"
+                    }
+                  ]
+                }
               }
             ],
             "excludedCandidates": [
@@ -1125,18 +1187,21 @@
               {
                 "id": "lower-priority",
                 "message": "只有用户同意降低优先级时，才考虑保留负责人清空状态并改为普通任务。",
-                "ops": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/priority",
-                    "value": "normal"
-                  }
-                ]
+                "ops": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/priority",
+                      "value": "normal"
+                    }
+                  ]
+                }
               }
             ],
             "related": [
-              "/nodes/task-1/fields/priority"
+              "/nodes/node_00000000-0000-4000-8000-000000000004/fields/priority"
             ],
             "severity": "error",
             "source": {
@@ -1153,7 +1218,7 @@
         {
           "method": "queryExport",
           "input": {
-            "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+            "draftId": "00000000-0000-4000-8000-000000000002",
             "version": 3
           },
           "output": {
@@ -1168,97 +1233,112 @@
       "method": "edit",
       "note": "调用方依据用户意图选定 4 个 OP。规则建议不自动执行。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "00000000-0000-4000-8000-000000000002",
         3,
-        [
-          {
-            "op": "set",
-            "nodeId": "task-1",
-            "path": "/estimateHours",
-            "value": 8
-          },
-          {
-            "op": "set",
-            "nodeId": "task-2",
-            "path": "/estimateHours",
-            "value": 8
-          },
-          {
-            "op": "set",
-            "nodeId": "task-1",
-            "path": "/dueDay",
-            "value": 20
-          },
-          {
-            "op": "set",
-            "nodeId": "task-1",
-            "path": "/owner",
-            "value": "lin"
-          }
-        ]
+        {
+          "patches": [
+            {
+              "op": "set",
+              "ref": "node_00000000-0000-4000-8000-000000000004",
+              "scope": "canonical",
+              "path": "/estimateHours",
+              "value": 8
+            },
+            {
+              "op": "set",
+              "ref": "node_00000000-0000-4000-8000-000000000006",
+              "scope": "canonical",
+              "path": "/estimateHours",
+              "value": 8
+            },
+            {
+              "op": "set",
+              "ref": "node_00000000-0000-4000-8000-000000000004",
+              "scope": "canonical",
+              "path": "/dueDay",
+              "value": 20
+            },
+            {
+              "op": "set",
+              "ref": "node_00000000-0000-4000-8000-000000000004",
+              "scope": "canonical",
+              "path": "/owner",
+              "value": "lin"
+            }
+          ]
+        }
       ],
       "output": {
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 4,
         "preflightRequired": true,
         "changes": [
           {
-            "opIndex": 0,
+            "inputPath": "/patches/0",
+            "op": "set",
+            "ref": "node_00000000-0000-4000-8000-000000000004",
+            "scope": "canonical",
             "target": "field",
-            "id": "task-1",
             "path": "/estimateHours",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": 12
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": 8
             }
           },
           {
-            "opIndex": 1,
+            "inputPath": "/patches/1",
+            "op": "set",
+            "ref": "node_00000000-0000-4000-8000-000000000006",
+            "scope": "canonical",
             "target": "field",
-            "id": "task-2",
             "path": "/estimateHours",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": 10
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": 8
             }
           },
           {
-            "opIndex": 2,
+            "inputPath": "/patches/2",
+            "op": "set",
+            "ref": "node_00000000-0000-4000-8000-000000000004",
+            "scope": "canonical",
             "target": "field",
-            "id": "task-1",
             "path": "/dueDay",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": 22
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": 20
             }
           },
           {
-            "opIndex": 3,
+            "inputPath": "/patches/3",
+            "op": "set",
+            "ref": "node_00000000-0000-4000-8000-000000000004",
+            "scope": "canonical",
             "target": "field",
-            "id": "task-1",
             "path": "/owner",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": null
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": "lin"
             }
           }
-        ]
+        ],
+        "createdRefs": []
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -1268,106 +1348,106 @@
       "method": "preflight",
       "note": "检查通过，保存不可变 Artifact。执行器的 plan 将图映射成请求参数。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69"
+        "00000000-0000-4000-8000-000000000002"
       ],
       "output": {
-        "formatVersion": 2,
+        "formatVersion": 3,
         "scope": "execution",
-        "checkId": "963d8d91-2b0b-47b9-b878-0fa8c5c7cf64",
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "checkId": "00000000-0000-4000-8000-000000000014",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 4,
-        "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+        "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
         "rulesDigest": "sha256:stagedwrite-json-v1:e537952d66ea39a287c827339c85fd61811965985b88673d51e23a6905a11f10",
         "preview": {
-          "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+          "id": "00000000-0000-4000-8000-000000000002",
           "version": 4,
           "type": "example.project-tasks",
           "typeVersion": "2",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "文档发布"
-                },
-                "capacityHours": {
+                "/capacityHours": {
                   "kind": "value",
                   "value": 16
                 },
-                "deadlineDay": {
+                "/deadlineDay": {
                   "kind": "value",
                   "value": 20
+                },
+                "/name": {
+                  "kind": "value",
+                  "value": "文档发布"
                 }
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
-                "name": {
+                "/dueDay": {
+                  "kind": "value",
+                  "value": 20
+                },
+                "/estimateHours": {
+                  "kind": "value",
+                  "value": 8
+                },
+                "/name": {
                   "kind": "value",
                   "value": "编写快速入门"
                 },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
-                  "kind": "value",
-                  "value": 20
-                },
-                "priority": {
-                  "kind": "value",
-                  "value": "urgent"
-                },
-                "owner": {
+                "/owner": {
                   "kind": "value",
                   "value": "lin"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "urgent"
                 }
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "评审使用示例"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 18
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "normal"
+                  "value": 8
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "评审使用示例"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "normal"
                 }
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           },
           "tombstones": {
@@ -1378,16 +1458,16 @@
         "status": "passed",
         "diagnostics": [],
         "pendingRules": [],
-        "certificate": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
-        "artifactId": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
+        "certificate": "00000000-0000-4000-8000-000000000015",
+        "artifactId": "00000000-0000-4000-8000-000000000015",
         "execution": {
-          "checkId": "963d8d91-2b0b-47b9-b878-0fa8c5c7cf64",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "checkId": "00000000-0000-4000-8000-000000000014",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "rulesDigest": "sha256:stagedwrite-json-v1:e537952d66ea39a287c827339c85fd61811965985b88673d51e23a6905a11f10",
           "executorId": "example.project-service",
           "executorVersion": "5",
           "target": "mock:local",
-          "planDigest": "sha256:stagedwrite-json-v1:373748b3f14990c44e6121773348f5d260d064927ae3f872a720272d9ef816af"
+          "planDigest": "sha256:stagedwrite-json-v1:e503c52d3c159fbfb77b9f3610aefe6258b49c70e315b36d1691fe9324f94ba6"
         }
       },
       "remoteCalls": [],
@@ -1395,7 +1475,7 @@
         {
           "method": "queryExport",
           "input": {
-            "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+            "draftId": "00000000-0000-4000-8000-000000000002",
             "version": 4
           },
           "output": {
@@ -1410,21 +1490,21 @@
       "method": "publish",
       "note": "同事务建立 Run 和 currentRunId。项目创建成功，任务 1 明确拒绝，任务 2 尚未发送。Draft 仍 pending。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69",
-        "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000015",
         {
           "runId": "demo-run-1"
         }
       ],
       "output": {
         "id": "demo-run-1",
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "kind": "initial_create",
         "version": 4,
         "state": "blocked",
-        "artifactId": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
-        "initialArtifactId": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
-        "certificate": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
+        "artifactId": "00000000-0000-4000-8000-000000000015",
+        "initialArtifactId": "00000000-0000-4000-8000-000000000015",
+        "certificate": "00000000-0000-4000-8000-000000000015",
         "revision": 0,
         "revisions": [],
         "attempts": [
@@ -1447,7 +1527,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "project-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000003"
                 }
               },
               "target": "mock:local",
@@ -1491,7 +1571,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000004"
                 }
               },
               "target": "mock:local",
@@ -1508,21 +1588,24 @@
               "diagnostics": [
                 {
                   "code": "task.owner_unavailable",
-                  "path": "/nodes/task-1/fields/owner",
+                  "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
                   "message": "林无法接手，请选择其他负责人后续作。",
                   "candidates": [
                     {
                       "value": "chen",
                       "label": "陈",
                       "message": "目前可接手（虚构候选）",
-                      "repairOps": [
-                        {
-                          "op": "set",
-                          "nodeId": "task-1",
-                          "path": "/owner",
-                          "value": "chen"
-                        }
-                      ]
+                      "repairOps": {
+                        "patches": [
+                          {
+                            "op": "set",
+                            "ref": "node_00000000-0000-4000-8000-000000000004",
+                            "scope": "canonical",
+                            "path": "/owner",
+                            "value": "chen"
+                          }
+                        ]
+                      }
                     }
                   ]
                 }
@@ -1535,25 +1618,25 @@
             "sequence": 1,
             "stepId": "project-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.370Z"
+            "recordedAt": "2026-09-16T12:09:17.205Z"
           },
           {
             "sequence": 2,
             "stepId": "project-1",
             "kind": "applied",
-            "recordedAt": "2026-09-16T07:00:33.371Z"
+            "recordedAt": "2026-09-16T12:09:17.206Z"
           },
           {
             "sequence": 3,
             "stepId": "task-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.372Z"
+            "recordedAt": "2026-09-16T12:09:17.207Z"
           },
           {
             "sequence": 4,
             "stepId": "task-1",
             "kind": "not_applied",
-            "recordedAt": "2026-09-16T07:00:33.372Z",
+            "recordedAt": "2026-09-16T12:09:17.208Z",
             "reason": "Owner unavailable; request rejected before creation"
           }
         ],
@@ -1562,7 +1645,7 @@
             "id": "project-1",
             "effect": {
               "kind": "create",
-              "nodeId": "project-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000003"
             },
             "payload": {
               "title": "文档发布",
@@ -1583,7 +1666,7 @@
             "id": "task-1",
             "effect": {
               "kind": "create",
-              "nodeId": "task-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000004"
             },
             "payload": {
               "title": "编写快速入门",
@@ -1614,21 +1697,24 @@
               "diagnostics": [
                 {
                   "code": "task.owner_unavailable",
-                  "path": "/nodes/task-1/fields/owner",
+                  "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
                   "message": "林无法接手，请选择其他负责人后续作。",
                   "candidates": [
                     {
                       "value": "chen",
                       "label": "陈",
                       "message": "目前可接手（虚构候选）",
-                      "repairOps": [
-                        {
-                          "op": "set",
-                          "nodeId": "task-1",
-                          "path": "/owner",
-                          "value": "chen"
-                        }
-                      ]
+                      "repairOps": {
+                        "patches": [
+                          {
+                            "op": "set",
+                            "ref": "node_00000000-0000-4000-8000-000000000004",
+                            "scope": "canonical",
+                            "path": "/owner",
+                            "value": "chen"
+                          }
+                        ]
+                      }
                     }
                   ]
                 }
@@ -1640,7 +1726,7 @@
             "id": "task-2",
             "effect": {
               "kind": "create",
-              "nodeId": "task-2"
+              "nodeId": "node_00000000-0000-4000-8000-000000000006"
             },
             "payload": {
               "title": "评审使用示例",
@@ -1661,95 +1747,95 @@
         ],
         "previewVersion": 4,
         "preview": {
-          "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+          "id": "00000000-0000-4000-8000-000000000002",
           "version": 4,
           "type": "example.project-tasks",
           "typeVersion": "2",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "文档发布"
-                },
-                "capacityHours": {
+                "/capacityHours": {
                   "kind": "value",
                   "value": 16
                 },
-                "deadlineDay": {
+                "/deadlineDay": {
                   "kind": "value",
                   "value": 20
+                },
+                "/name": {
+                  "kind": "value",
+                  "value": "文档发布"
                 }
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
-                "name": {
+                "/dueDay": {
+                  "kind": "value",
+                  "value": 20
+                },
+                "/estimateHours": {
+                  "kind": "value",
+                  "value": 8
+                },
+                "/name": {
                   "kind": "value",
                   "value": "编写快速入门"
                 },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
-                  "kind": "value",
-                  "value": 20
-                },
-                "priority": {
-                  "kind": "value",
-                  "value": "urgent"
-                },
-                "owner": {
+                "/owner": {
                   "kind": "value",
                   "value": "lin"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "urgent"
                 }
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "评审使用示例"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 18
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "normal"
+                  "value": 8
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "评审使用示例"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "normal"
                 }
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           },
           "tombstones": {
@@ -1760,21 +1846,24 @@
         "diagnostics": [
           {
             "code": "task.owner_unavailable",
-            "path": "/nodes/task-1/fields/owner",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
             "message": "林无法接手，请选择其他负责人后续作。",
             "candidates": [
               {
                 "value": "chen",
                 "label": "陈",
                 "message": "目前可接手（虚构候选）",
-                "repairOps": [
-                  {
-                    "op": "set",
-                    "nodeId": "task-1",
-                    "path": "/owner",
-                    "value": "chen"
-                  }
-                ]
+                "repairOps": {
+                  "patches": [
+                    {
+                      "op": "set",
+                      "ref": "node_00000000-0000-4000-8000-000000000004",
+                      "scope": "canonical",
+                      "path": "/owner",
+                      "value": "chen"
+                    }
+                  ]
+                }
               }
             ]
           }
@@ -1793,7 +1882,7 @@
               },
               "effect": {
                 "kind": "create",
-                "nodeId": "project-1"
+                "nodeId": "node_00000000-0000-4000-8000-000000000003"
               }
             },
             "key": "[\"demo-run-1\",\"project-1\",0]"
@@ -1824,7 +1913,7 @@
               },
               "effect": {
                 "kind": "create",
-                "nodeId": "task-1"
+                "nodeId": "node_00000000-0000-4000-8000-000000000004"
               }
             },
             "key": "[\"demo-run-1\",\"task-1\",0]"
@@ -1837,21 +1926,24 @@
             "diagnostics": [
               {
                 "code": "task.owner_unavailable",
-                "path": "/nodes/task-1/fields/owner",
+                "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
                 "message": "林无法接手，请选择其他负责人后续作。",
                 "candidates": [
                   {
                     "value": "chen",
                     "label": "陈",
                     "message": "目前可接手（虚构候选）",
-                    "repairOps": [
-                      {
-                        "op": "set",
-                        "nodeId": "task-1",
-                        "path": "/owner",
-                        "value": "chen"
-                      }
-                    ]
+                    "repairOps": {
+                      "patches": [
+                        {
+                          "op": "set",
+                          "ref": "node_00000000-0000-4000-8000-000000000004",
+                          "scope": "canonical",
+                          "path": "/owner",
+                          "value": "chen"
+                        }
+                      ]
+                    }
                   }
                 ]
               }
@@ -1866,64 +1958,60 @@
       "method": "getDraft",
       "note": "失败后 currentRunId 保留；pending 不意味着远端没有资源。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69"
+        "00000000-0000-4000-8000-000000000002"
       ],
       "output": {
         "graph": {
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": "文档发布",
                 "capacityHours": 16,
-                "deadlineDay": 20
+                "deadlineDay": 20,
+                "name": "文档发布"
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
                 "name": "编写快速入门",
+                "priority": "urgent",
                 "estimateHours": 8,
                 "dueDay": 20,
-                "priority": "urgent",
                 "owner": "lin"
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
                 "name": "评审使用示例",
-                "estimateHours": 8,
                 "dueDay": 18,
                 "priority": "normal",
-                "owner": "chen"
+                "owner": "chen",
+                "estimateHours": 8
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           }
         },
         "fieldIntents": {
-          "project-1": {
-            "/name": {
-              "kind": "set",
-              "value": "文档发布"
-            },
+          "node_00000000-0000-4000-8000-000000000003": {
             "/capacityHours": {
               "kind": "set",
               "value": 16
@@ -1931,12 +2019,20 @@
             "/deadlineDay": {
               "kind": "set",
               "value": 20
+            },
+            "/name": {
+              "kind": "set",
+              "value": "文档发布"
             }
           },
-          "task-1": {
+          "node_00000000-0000-4000-8000-000000000004": {
             "/name": {
               "kind": "set",
               "value": "编写快速入门"
+            },
+            "/priority": {
+              "kind": "set",
+              "value": "urgent"
             },
             "/estimateHours": {
               "kind": "set",
@@ -1946,23 +2042,15 @@
               "kind": "set",
               "value": 20
             },
-            "/priority": {
-              "kind": "set",
-              "value": "urgent"
-            },
             "/owner": {
               "kind": "set",
               "value": "lin"
             }
           },
-          "task-2": {
+          "node_00000000-0000-4000-8000-000000000006": {
             "/name": {
               "kind": "set",
               "value": "评审使用示例"
-            },
-            "/estimateHours": {
-              "kind": "set",
-              "value": 8
             },
             "/dueDay": {
               "kind": "set",
@@ -1975,23 +2063,31 @@
             "/owner": {
               "kind": "set",
               "value": "chen"
+            },
+            "/estimateHours": {
+              "kind": "set",
+              "value": 8
             }
           }
         },
+        "tombstones": {
+          "nodes": [],
+          "edges": []
+        },
         "formatVersion": 3,
-        "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "id": "00000000-0000-4000-8000-000000000002",
         "version": 4,
         "type": "example.project-tasks",
         "typeVersion": "2",
-        "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+        "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
         "status": "pending",
         "currentRunId": "demo-run-1",
         "targetId": "mock:local",
         "initialSnapshot": {
           "graph": {
             "nodes": {
-              "project-1": {
-                "id": "project-1",
+              "node_00000000-0000-4000-8000-000000000003": {
+                "id": "node_00000000-0000-4000-8000-000000000003",
                 "nodeType": "project",
                 "fields": {
                   "name": "文档发布",
@@ -1999,8 +2095,8 @@
                   "deadlineDay": 20
                 }
               },
-              "task-1": {
-                "id": "task-1",
+              "node_00000000-0000-4000-8000-000000000004": {
+                "id": "node_00000000-0000-4000-8000-000000000004",
                 "nodeType": "task",
                 "fields": {
                   "name": "编写快速入门",
@@ -2010,8 +2106,8 @@
                   "owner": null
                 }
               },
-              "task-2": {
-                "id": "task-2",
+              "node_00000000-0000-4000-8000-000000000006": {
+                "id": "node_00000000-0000-4000-8000-000000000006",
                 "nodeType": "task",
                 "fields": {
                   "name": "评审使用示例",
@@ -2023,22 +2119,22 @@
               }
             },
             "edges": {
-              "contains-1": {
-                "id": "contains-1",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-1"
+              "edge_00000000-0000-4000-8000-000000000005": {
+                "id": "edge_00000000-0000-4000-8000-000000000005",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000004",
+                "relationType": "contains"
               },
-              "contains-2": {
-                "id": "contains-2",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-2"
+              "edge_00000000-0000-4000-8000-000000000007": {
+                "id": "edge_00000000-0000-4000-8000-000000000007",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000006",
+                "relationType": "contains"
               }
             }
           },
           "fieldIntents": {
-            "project-1": {
+            "node_00000000-0000-4000-8000-000000000003": {
               "/name": {
                 "kind": "set",
                 "value": "文档发布"
@@ -2052,7 +2148,7 @@
                 "value": 20
               }
             },
-            "task-1": {
+            "node_00000000-0000-4000-8000-000000000004": {
               "/name": {
                 "kind": "set",
                 "value": "编写快速入门"
@@ -2074,7 +2170,7 @@
                 "value": null
               }
             },
-            "task-2": {
+            "node_00000000-0000-4000-8000-000000000006": {
               "/name": {
                 "kind": "set",
                 "value": "评审使用示例"
@@ -2100,12 +2196,8 @@
         },
         "publishedArtifactId": null,
         "lastPublishedAt": null,
-        "tombstones": {
-          "nodes": [],
-          "edges": []
-        },
-        "createdAt": "2026-09-16T07:00:33.359Z",
-        "updatedAt": "2026-09-16T07:00:33.367Z"
+        "createdAt": "2026-09-16T12:09:17.186Z",
+        "updatedAt": "2026-09-16T12:09:17.200Z"
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -2115,37 +2207,43 @@
       "method": "edit",
       "note": "假设用户同意改由陈接手，只修复未完成任务。成功项目不允许修改。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "00000000-0000-4000-8000-000000000002",
         4,
-        [
-          {
-            "op": "set",
-            "nodeId": "task-1",
-            "path": "/owner",
-            "value": "chen"
-          }
-        ]
+        {
+          "patches": [
+            {
+              "op": "set",
+              "ref": "node_00000000-0000-4000-8000-000000000004",
+              "scope": "canonical",
+              "path": "/owner",
+              "value": "chen"
+            }
+          ]
+        }
       ],
       "output": {
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "version": 5,
         "preflightRequired": true,
         "changes": [
           {
-            "opIndex": 0,
+            "inputPath": "/patches/0",
+            "op": "set",
+            "ref": "node_00000000-0000-4000-8000-000000000004",
+            "scope": "canonical",
             "target": "field",
-            "id": "task-1",
             "path": "/owner",
             "before": {
-              "kind": "value",
+              "kind": "set",
               "value": "lin"
             },
             "after": {
-              "kind": "value",
+              "kind": "set",
               "value": "chen"
             }
           }
-        ]
+        ],
+        "createdRefs": []
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -2159,24 +2257,24 @@
       ],
       "output": {
         "id": "demo-run-1",
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "kind": "initial_create",
         "version": 5,
         "state": "unknown",
-        "artifactId": "62fcb5f5-f4a6-48c1-8b4d-1ccfd475dabb",
-        "initialArtifactId": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
-        "certificate": "62fcb5f5-f4a6-48c1-8b4d-1ccfd475dabb",
+        "artifactId": "00000000-0000-4000-8000-00000000001b",
+        "initialArtifactId": "00000000-0000-4000-8000-000000000015",
+        "certificate": "00000000-0000-4000-8000-00000000001b",
         "revision": 1,
         "revisions": [
           {
-            "artifactId": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
+            "artifactId": "00000000-0000-4000-8000-000000000015",
             "version": 4,
             "steps": [
               {
                 "id": "project-1",
                 "effect": {
                   "kind": "create",
-                  "nodeId": "project-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000003"
                 },
                 "payload": {
                   "title": "文档发布",
@@ -2197,7 +2295,7 @@
                 "id": "task-1",
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000004"
                 },
                 "payload": {
                   "title": "编写快速入门",
@@ -2228,21 +2326,24 @@
                   "diagnostics": [
                     {
                       "code": "task.owner_unavailable",
-                      "path": "/nodes/task-1/fields/owner",
+                      "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
                       "message": "林无法接手，请选择其他负责人后续作。",
                       "candidates": [
                         {
                           "value": "chen",
                           "label": "陈",
                           "message": "目前可接手（虚构候选）",
-                          "repairOps": [
-                            {
-                              "op": "set",
-                              "nodeId": "task-1",
-                              "path": "/owner",
-                              "value": "chen"
-                            }
-                          ]
+                          "repairOps": {
+                            "patches": [
+                              {
+                                "op": "set",
+                                "ref": "node_00000000-0000-4000-8000-000000000004",
+                                "scope": "canonical",
+                                "path": "/owner",
+                                "value": "chen"
+                              }
+                            ]
+                          }
                         }
                       ]
                     }
@@ -2254,7 +2355,7 @@
                 "id": "task-2",
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-2"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000006"
                 },
                 "payload": {
                   "title": "评审使用示例",
@@ -2295,7 +2396,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "project-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000003"
                 }
               },
               "target": "mock:local",
@@ -2339,7 +2440,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000004"
                 }
               },
               "target": "mock:local",
@@ -2356,21 +2457,24 @@
               "diagnostics": [
                 {
                   "code": "task.owner_unavailable",
-                  "path": "/nodes/task-1/fields/owner",
+                  "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
                   "message": "林无法接手，请选择其他负责人后续作。",
                   "candidates": [
                     {
                       "value": "chen",
                       "label": "陈",
                       "message": "目前可接手（虚构候选）",
-                      "repairOps": [
-                        {
-                          "op": "set",
-                          "nodeId": "task-1",
-                          "path": "/owner",
-                          "value": "chen"
-                        }
-                      ]
+                      "repairOps": {
+                        "patches": [
+                          {
+                            "op": "set",
+                            "ref": "node_00000000-0000-4000-8000-000000000004",
+                            "scope": "canonical",
+                            "path": "/owner",
+                            "value": "chen"
+                          }
+                        ]
+                      }
                     }
                   ]
                 }
@@ -2408,7 +2512,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000004"
                 }
               },
               "target": "mock:local",
@@ -2452,7 +2556,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-2"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000006"
                 }
               },
               "target": "mock:local",
@@ -2473,56 +2577,56 @@
             "sequence": 1,
             "stepId": "project-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.370Z"
+            "recordedAt": "2026-09-16T12:09:17.205Z"
           },
           {
             "sequence": 2,
             "stepId": "project-1",
             "kind": "applied",
-            "recordedAt": "2026-09-16T07:00:33.371Z"
+            "recordedAt": "2026-09-16T12:09:17.206Z"
           },
           {
             "sequence": 3,
             "stepId": "task-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.372Z"
+            "recordedAt": "2026-09-16T12:09:17.207Z"
           },
           {
             "sequence": 4,
             "stepId": "task-1",
             "kind": "not_applied",
-            "recordedAt": "2026-09-16T07:00:33.372Z",
+            "recordedAt": "2026-09-16T12:09:17.208Z",
             "reason": "Owner unavailable; request rejected before creation"
           },
           {
             "sequence": 5,
             "stepId": "",
             "kind": "plan_repaired",
-            "recordedAt": "2026-09-16T07:00:33.376Z"
+            "recordedAt": "2026-09-16T12:09:17.214Z"
           },
           {
             "sequence": 6,
             "stepId": "task-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.377Z"
+            "recordedAt": "2026-09-16T12:09:17.215Z"
           },
           {
             "sequence": 7,
             "stepId": "task-1",
             "kind": "applied",
-            "recordedAt": "2026-09-16T07:00:33.377Z"
+            "recordedAt": "2026-09-16T12:09:17.216Z"
           },
           {
             "sequence": 8,
             "stepId": "task-2",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.378Z"
+            "recordedAt": "2026-09-16T12:09:17.218Z"
           },
           {
             "sequence": 9,
             "stepId": "task-2",
             "kind": "unknown",
-            "recordedAt": "2026-09-16T07:00:33.378Z",
+            "recordedAt": "2026-09-16T12:09:17.218Z",
             "reason": "Response timed out; creation outcome requires lookup"
           }
         ],
@@ -2531,7 +2635,7 @@
             "id": "project-1",
             "effect": {
               "kind": "create",
-              "nodeId": "project-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000003"
             },
             "payload": {
               "title": "文档发布",
@@ -2552,7 +2656,7 @@
             "id": "task-1",
             "effect": {
               "kind": "create",
-              "nodeId": "task-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000004"
             },
             "payload": {
               "title": "编写快速入门",
@@ -2585,7 +2689,7 @@
             "id": "task-2",
             "effect": {
               "kind": "create",
-              "nodeId": "task-2"
+              "nodeId": "node_00000000-0000-4000-8000-000000000006"
             },
             "payload": {
               "title": "评审使用示例",
@@ -2619,95 +2723,95 @@
         ],
         "previewVersion": 5,
         "preview": {
-          "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+          "id": "00000000-0000-4000-8000-000000000002",
           "version": 5,
           "type": "example.project-tasks",
           "typeVersion": "2",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "文档发布"
-                },
-                "capacityHours": {
+                "/capacityHours": {
                   "kind": "value",
                   "value": 16
                 },
-                "deadlineDay": {
+                "/deadlineDay": {
                   "kind": "value",
                   "value": 20
+                },
+                "/name": {
+                  "kind": "value",
+                  "value": "文档发布"
                 }
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
-                "name": {
+                "/dueDay": {
+                  "kind": "value",
+                  "value": 20
+                },
+                "/estimateHours": {
+                  "kind": "value",
+                  "value": 8
+                },
+                "/name": {
                   "kind": "value",
                   "value": "编写快速入门"
                 },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
-                  "kind": "value",
-                  "value": 20
-                },
-                "priority": {
-                  "kind": "value",
-                  "value": "urgent"
-                },
-                "owner": {
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "urgent"
                 }
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "评审使用示例"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 18
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "normal"
+                  "value": 8
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "评审使用示例"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "normal"
                 }
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           },
           "tombstones": {
@@ -2718,7 +2822,7 @@
         "diagnostics": [
           {
             "code": "TIMEOUT",
-            "path": "/nodes/task-2",
+            "path": "/nodes/node_00000000-0000-4000-8000-000000000006",
             "message": "请求超时，先查证这次请求是否已成功。"
           }
         ]
@@ -2745,7 +2849,7 @@
               },
               "effect": {
                 "kind": "create",
-                "nodeId": "task-1"
+                "nodeId": "node_00000000-0000-4000-8000-000000000004"
               }
             },
             "key": "[\"demo-run-1\",\"task-1\",1]"
@@ -2776,7 +2880,7 @@
               },
               "effect": {
                 "kind": "create",
-                "nodeId": "task-2"
+                "nodeId": "node_00000000-0000-4000-8000-000000000006"
               }
             },
             "key": "[\"demo-run-1\",\"task-2\",0]"
@@ -2793,7 +2897,7 @@
         {
           "method": "queryExport",
           "input": {
-            "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+            "draftId": "00000000-0000-4000-8000-000000000002",
             "version": 5
           },
           "output": {
@@ -2812,24 +2916,24 @@
       ],
       "output": {
         "id": "demo-run-1",
-        "draftId": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "draftId": "00000000-0000-4000-8000-000000000002",
         "kind": "initial_create",
         "version": 5,
         "state": "published",
-        "artifactId": "62fcb5f5-f4a6-48c1-8b4d-1ccfd475dabb",
-        "initialArtifactId": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
-        "certificate": "62fcb5f5-f4a6-48c1-8b4d-1ccfd475dabb",
+        "artifactId": "00000000-0000-4000-8000-00000000001b",
+        "initialArtifactId": "00000000-0000-4000-8000-000000000015",
+        "certificate": "00000000-0000-4000-8000-00000000001b",
         "revision": 1,
         "revisions": [
           {
-            "artifactId": "0ea1e10a-01fa-4f5a-acd3-245dd4022f4b",
+            "artifactId": "00000000-0000-4000-8000-000000000015",
             "version": 4,
             "steps": [
               {
                 "id": "project-1",
                 "effect": {
                   "kind": "create",
-                  "nodeId": "project-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000003"
                 },
                 "payload": {
                   "title": "文档发布",
@@ -2850,7 +2954,7 @@
                 "id": "task-1",
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000004"
                 },
                 "payload": {
                   "title": "编写快速入门",
@@ -2881,21 +2985,24 @@
                   "diagnostics": [
                     {
                       "code": "task.owner_unavailable",
-                      "path": "/nodes/task-1/fields/owner",
+                      "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
                       "message": "林无法接手，请选择其他负责人后续作。",
                       "candidates": [
                         {
                           "value": "chen",
                           "label": "陈",
                           "message": "目前可接手（虚构候选）",
-                          "repairOps": [
-                            {
-                              "op": "set",
-                              "nodeId": "task-1",
-                              "path": "/owner",
-                              "value": "chen"
-                            }
-                          ]
+                          "repairOps": {
+                            "patches": [
+                              {
+                                "op": "set",
+                                "ref": "node_00000000-0000-4000-8000-000000000004",
+                                "scope": "canonical",
+                                "path": "/owner",
+                                "value": "chen"
+                              }
+                            ]
+                          }
                         }
                       ]
                     }
@@ -2907,7 +3014,7 @@
                 "id": "task-2",
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-2"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000006"
                 },
                 "payload": {
                   "title": "评审使用示例",
@@ -2948,7 +3055,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "project-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000003"
                 }
               },
               "target": "mock:local",
@@ -2992,7 +3099,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000004"
                 }
               },
               "target": "mock:local",
@@ -3009,21 +3116,24 @@
               "diagnostics": [
                 {
                   "code": "task.owner_unavailable",
-                  "path": "/nodes/task-1/fields/owner",
+                  "path": "/nodes/node_00000000-0000-4000-8000-000000000004/fields/owner",
                   "message": "林无法接手，请选择其他负责人后续作。",
                   "candidates": [
                     {
                       "value": "chen",
                       "label": "陈",
                       "message": "目前可接手（虚构候选）",
-                      "repairOps": [
-                        {
-                          "op": "set",
-                          "nodeId": "task-1",
-                          "path": "/owner",
-                          "value": "chen"
-                        }
-                      ]
+                      "repairOps": {
+                        "patches": [
+                          {
+                            "op": "set",
+                            "ref": "node_00000000-0000-4000-8000-000000000004",
+                            "scope": "canonical",
+                            "path": "/owner",
+                            "value": "chen"
+                          }
+                        ]
+                      }
                     }
                   ]
                 }
@@ -3061,7 +3171,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-1"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000004"
                 }
               },
               "target": "mock:local",
@@ -3105,7 +3215,7 @@
                 },
                 "effect": {
                   "kind": "create",
-                  "nodeId": "task-2"
+                  "nodeId": "node_00000000-0000-4000-8000-000000000006"
                 }
               },
               "target": "mock:local",
@@ -3124,69 +3234,69 @@
             "sequence": 1,
             "stepId": "project-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.370Z"
+            "recordedAt": "2026-09-16T12:09:17.205Z"
           },
           {
             "sequence": 2,
             "stepId": "project-1",
             "kind": "applied",
-            "recordedAt": "2026-09-16T07:00:33.371Z"
+            "recordedAt": "2026-09-16T12:09:17.206Z"
           },
           {
             "sequence": 3,
             "stepId": "task-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.372Z"
+            "recordedAt": "2026-09-16T12:09:17.207Z"
           },
           {
             "sequence": 4,
             "stepId": "task-1",
             "kind": "not_applied",
-            "recordedAt": "2026-09-16T07:00:33.372Z",
+            "recordedAt": "2026-09-16T12:09:17.208Z",
             "reason": "Owner unavailable; request rejected before creation"
           },
           {
             "sequence": 5,
             "stepId": "",
             "kind": "plan_repaired",
-            "recordedAt": "2026-09-16T07:00:33.376Z"
+            "recordedAt": "2026-09-16T12:09:17.214Z"
           },
           {
             "sequence": 6,
             "stepId": "task-1",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.377Z"
+            "recordedAt": "2026-09-16T12:09:17.215Z"
           },
           {
             "sequence": 7,
             "stepId": "task-1",
             "kind": "applied",
-            "recordedAt": "2026-09-16T07:00:33.377Z"
+            "recordedAt": "2026-09-16T12:09:17.216Z"
           },
           {
             "sequence": 8,
             "stepId": "task-2",
             "kind": "dispatching",
-            "recordedAt": "2026-09-16T07:00:33.378Z"
+            "recordedAt": "2026-09-16T12:09:17.218Z"
           },
           {
             "sequence": 9,
             "stepId": "task-2",
             "kind": "unknown",
-            "recordedAt": "2026-09-16T07:00:33.378Z",
+            "recordedAt": "2026-09-16T12:09:17.218Z",
             "reason": "Response timed out; creation outcome requires lookup"
           },
           {
             "sequence": 10,
             "stepId": "task-2",
             "kind": "reconciling",
-            "recordedAt": "2026-09-16T07:00:33.380Z"
+            "recordedAt": "2026-09-16T12:09:17.221Z"
           },
           {
             "sequence": 11,
             "stepId": "task-2",
             "kind": "applied",
-            "recordedAt": "2026-09-16T07:00:33.381Z"
+            "recordedAt": "2026-09-16T12:09:17.222Z"
           }
         ],
         "steps": [
@@ -3194,7 +3304,7 @@
             "id": "project-1",
             "effect": {
               "kind": "create",
-              "nodeId": "project-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000003"
             },
             "payload": {
               "title": "文档发布",
@@ -3215,7 +3325,7 @@
             "id": "task-1",
             "effect": {
               "kind": "create",
-              "nodeId": "task-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000004"
             },
             "payload": {
               "title": "编写快速入门",
@@ -3248,7 +3358,7 @@
             "id": "task-2",
             "effect": {
               "kind": "create",
-              "nodeId": "task-2"
+              "nodeId": "node_00000000-0000-4000-8000-000000000006"
             },
             "payload": {
               "title": "评审使用示例",
@@ -3279,95 +3389,95 @@
         ],
         "previewVersion": 5,
         "preview": {
-          "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+          "id": "00000000-0000-4000-8000-000000000002",
           "version": 5,
           "type": "example.project-tasks",
           "typeVersion": "2",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "文档发布"
-                },
-                "capacityHours": {
+                "/capacityHours": {
                   "kind": "value",
                   "value": 16
                 },
-                "deadlineDay": {
+                "/deadlineDay": {
                   "kind": "value",
                   "value": 20
+                },
+                "/name": {
+                  "kind": "value",
+                  "value": "文档发布"
                 }
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
-                "name": {
+                "/dueDay": {
+                  "kind": "value",
+                  "value": 20
+                },
+                "/estimateHours": {
+                  "kind": "value",
+                  "value": 8
+                },
+                "/name": {
                   "kind": "value",
                   "value": "编写快速入门"
                 },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
-                  "kind": "value",
-                  "value": 20
-                },
-                "priority": {
-                  "kind": "value",
-                  "value": "urgent"
-                },
-                "owner": {
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "urgent"
                 }
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
-                "name": {
-                  "kind": "value",
-                  "value": "评审使用示例"
-                },
-                "estimateHours": {
-                  "kind": "value",
-                  "value": 8
-                },
-                "dueDay": {
+                "/dueDay": {
                   "kind": "value",
                   "value": 18
                 },
-                "priority": {
+                "/estimateHours": {
                   "kind": "value",
-                  "value": "normal"
+                  "value": 8
                 },
-                "owner": {
+                "/name": {
+                  "kind": "value",
+                  "value": "评审使用示例"
+                },
+                "/owner": {
                   "kind": "value",
                   "value": "chen"
+                },
+                "/priority": {
+                  "kind": "value",
+                  "value": "normal"
                 }
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           },
           "tombstones": {
@@ -3399,7 +3509,7 @@
               },
               "effect": {
                 "kind": "create",
-                "nodeId": "task-2"
+                "nodeId": "node_00000000-0000-4000-8000-000000000006"
               }
             },
             "key": "[\"demo-run-1\",\"task-2\",0]"
@@ -3417,64 +3527,60 @@
       "method": "getDraft",
       "note": "全部成功才设置 published、publishedArtifactId 和 lastPublishedAt。currentRunId 仍保留。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69"
+        "00000000-0000-4000-8000-000000000002"
       ],
       "output": {
         "graph": {
           "nodes": {
-            "project-1": {
-              "id": "project-1",
+            "node_00000000-0000-4000-8000-000000000003": {
+              "id": "node_00000000-0000-4000-8000-000000000003",
               "nodeType": "project",
               "fields": {
-                "name": "文档发布",
                 "capacityHours": 16,
-                "deadlineDay": 20
+                "deadlineDay": 20,
+                "name": "文档发布"
               }
             },
-            "task-1": {
-              "id": "task-1",
+            "node_00000000-0000-4000-8000-000000000004": {
+              "id": "node_00000000-0000-4000-8000-000000000004",
               "nodeType": "task",
               "fields": {
                 "name": "编写快速入门",
+                "priority": "urgent",
                 "estimateHours": 8,
                 "dueDay": 20,
-                "priority": "urgent",
                 "owner": "chen"
               }
             },
-            "task-2": {
-              "id": "task-2",
+            "node_00000000-0000-4000-8000-000000000006": {
+              "id": "node_00000000-0000-4000-8000-000000000006",
               "nodeType": "task",
               "fields": {
                 "name": "评审使用示例",
-                "estimateHours": 8,
                 "dueDay": 18,
                 "priority": "normal",
-                "owner": "chen"
+                "owner": "chen",
+                "estimateHours": 8
               }
             }
           },
           "edges": {
-            "contains-1": {
-              "id": "contains-1",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-1"
+            "edge_00000000-0000-4000-8000-000000000005": {
+              "id": "edge_00000000-0000-4000-8000-000000000005",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000004",
+              "relationType": "contains"
             },
-            "contains-2": {
-              "id": "contains-2",
-              "relationType": "contains",
-              "from": "project-1",
-              "to": "task-2"
+            "edge_00000000-0000-4000-8000-000000000007": {
+              "id": "edge_00000000-0000-4000-8000-000000000007",
+              "from": "node_00000000-0000-4000-8000-000000000003",
+              "to": "node_00000000-0000-4000-8000-000000000006",
+              "relationType": "contains"
             }
           }
         },
         "fieldIntents": {
-          "project-1": {
-            "/name": {
-              "kind": "set",
-              "value": "文档发布"
-            },
+          "node_00000000-0000-4000-8000-000000000003": {
             "/capacityHours": {
               "kind": "set",
               "value": 16
@@ -3482,12 +3588,20 @@
             "/deadlineDay": {
               "kind": "set",
               "value": 20
+            },
+            "/name": {
+              "kind": "set",
+              "value": "文档发布"
             }
           },
-          "task-1": {
+          "node_00000000-0000-4000-8000-000000000004": {
             "/name": {
               "kind": "set",
               "value": "编写快速入门"
+            },
+            "/priority": {
+              "kind": "set",
+              "value": "urgent"
             },
             "/estimateHours": {
               "kind": "set",
@@ -3497,23 +3611,15 @@
               "kind": "set",
               "value": 20
             },
-            "/priority": {
-              "kind": "set",
-              "value": "urgent"
-            },
             "/owner": {
               "kind": "set",
               "value": "chen"
             }
           },
-          "task-2": {
+          "node_00000000-0000-4000-8000-000000000006": {
             "/name": {
               "kind": "set",
               "value": "评审使用示例"
-            },
-            "/estimateHours": {
-              "kind": "set",
-              "value": 8
             },
             "/dueDay": {
               "kind": "set",
@@ -3526,23 +3632,31 @@
             "/owner": {
               "kind": "set",
               "value": "chen"
+            },
+            "/estimateHours": {
+              "kind": "set",
+              "value": 8
             }
           }
         },
+        "tombstones": {
+          "nodes": [],
+          "edges": []
+        },
         "formatVersion": 3,
-        "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+        "id": "00000000-0000-4000-8000-000000000002",
         "version": 5,
         "type": "example.project-tasks",
         "typeVersion": "2",
-        "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+        "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
         "status": "published",
         "currentRunId": "demo-run-1",
         "targetId": "mock:local",
         "initialSnapshot": {
           "graph": {
             "nodes": {
-              "project-1": {
-                "id": "project-1",
+              "node_00000000-0000-4000-8000-000000000003": {
+                "id": "node_00000000-0000-4000-8000-000000000003",
                 "nodeType": "project",
                 "fields": {
                   "name": "文档发布",
@@ -3550,8 +3664,8 @@
                   "deadlineDay": 20
                 }
               },
-              "task-1": {
-                "id": "task-1",
+              "node_00000000-0000-4000-8000-000000000004": {
+                "id": "node_00000000-0000-4000-8000-000000000004",
                 "nodeType": "task",
                 "fields": {
                   "name": "编写快速入门",
@@ -3561,8 +3675,8 @@
                   "owner": null
                 }
               },
-              "task-2": {
-                "id": "task-2",
+              "node_00000000-0000-4000-8000-000000000006": {
+                "id": "node_00000000-0000-4000-8000-000000000006",
                 "nodeType": "task",
                 "fields": {
                   "name": "评审使用示例",
@@ -3574,22 +3688,22 @@
               }
             },
             "edges": {
-              "contains-1": {
-                "id": "contains-1",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-1"
+              "edge_00000000-0000-4000-8000-000000000005": {
+                "id": "edge_00000000-0000-4000-8000-000000000005",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000004",
+                "relationType": "contains"
               },
-              "contains-2": {
-                "id": "contains-2",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-2"
+              "edge_00000000-0000-4000-8000-000000000007": {
+                "id": "edge_00000000-0000-4000-8000-000000000007",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000006",
+                "relationType": "contains"
               }
             }
           },
           "fieldIntents": {
-            "project-1": {
+            "node_00000000-0000-4000-8000-000000000003": {
               "/name": {
                 "kind": "set",
                 "value": "文档发布"
@@ -3603,7 +3717,7 @@
                 "value": 20
               }
             },
-            "task-1": {
+            "node_00000000-0000-4000-8000-000000000004": {
               "/name": {
                 "kind": "set",
                 "value": "编写快速入门"
@@ -3625,7 +3739,7 @@
                 "value": null
               }
             },
-            "task-2": {
+            "node_00000000-0000-4000-8000-000000000006": {
               "/name": {
                 "kind": "set",
                 "value": "评审使用示例"
@@ -3649,14 +3763,10 @@
             }
           }
         },
-        "publishedArtifactId": "62fcb5f5-f4a6-48c1-8b4d-1ccfd475dabb",
-        "lastPublishedAt": "2026-09-16T07:00:33.382Z",
-        "tombstones": {
-          "nodes": [],
-          "edges": []
-        },
-        "createdAt": "2026-09-16T07:00:33.359Z",
-        "updatedAt": "2026-09-16T07:00:33.382Z"
+        "publishedArtifactId": "00000000-0000-4000-8000-00000000001b",
+        "lastPublishedAt": "2026-09-16T12:09:17.224Z",
+        "createdAt": "2026-09-16T12:09:17.186Z",
+        "updatedAt": "2026-09-16T12:09:17.224Z"
       },
       "remoteCalls": [],
       "checkCalls": [],
@@ -3666,11 +3776,11 @@
       "method": "getBindings",
       "note": "每个成功节点都已绑定远端资源；这些是确认事实，不是远端实时漂移检测。",
       "input": [
-        "70a102a9-1007-4159-8aeb-80d03f797a69"
+        "00000000-0000-4000-8000-000000000002"
       ],
       "output": {
-        "project-1": {
-          "nodeId": "project-1",
+        "node_00000000-0000-4000-8000-000000000003": {
+          "nodeId": "node_00000000-0000-4000-8000-000000000003",
           "targetId": "mock:local",
           "remoteId": "resource-1",
           "runId": "demo-run-1",
@@ -3683,8 +3793,8 @@
             "deadline_day": 20
           }
         },
-        "task-1": {
-          "nodeId": "task-1",
+        "node_00000000-0000-4000-8000-000000000004": {
+          "nodeId": "node_00000000-0000-4000-8000-000000000004",
           "targetId": "mock:local",
           "remoteId": "resource-2",
           "runId": "demo-run-1",
@@ -3700,8 +3810,8 @@
             "projectId": "resource-1"
           }
         },
-        "task-2": {
-          "nodeId": "task-2",
+        "node_00000000-0000-4000-8000-000000000006": {
+          "nodeId": "node_00000000-0000-4000-8000-000000000006",
           "targetId": "mock:local",
           "remoteId": "resource-3",
           "runId": "demo-run-1",
@@ -3729,64 +3839,60 @@
         "demo-run-1"
       ],
       "output": {
-        "id": "62fcb5f5-f4a6-48c1-8b4d-1ccfd475dabb",
-        "intentDigest": "sha256:stagedwrite-json-v1:733962fd9cbccc460c1183cc4a07667ccdcb077d314378610d91408a5756706f",
+        "id": "00000000-0000-4000-8000-00000000001b",
+        "intentDigest": "sha256:stagedwrite-json-v1:5a58d81df765af6b2dc753f622bae5d928313b5b21589bb4f769b2cc84056edb",
         "draft": {
           "graph": {
             "nodes": {
-              "project-1": {
-                "id": "project-1",
+              "node_00000000-0000-4000-8000-000000000003": {
+                "id": "node_00000000-0000-4000-8000-000000000003",
                 "nodeType": "project",
                 "fields": {
-                  "name": "文档发布",
                   "capacityHours": 16,
-                  "deadlineDay": 20
+                  "deadlineDay": 20,
+                  "name": "文档发布"
                 }
               },
-              "task-1": {
-                "id": "task-1",
+              "node_00000000-0000-4000-8000-000000000004": {
+                "id": "node_00000000-0000-4000-8000-000000000004",
                 "nodeType": "task",
                 "fields": {
                   "name": "编写快速入门",
+                  "priority": "urgent",
                   "estimateHours": 8,
                   "dueDay": 20,
-                  "priority": "urgent",
                   "owner": "chen"
                 }
               },
-              "task-2": {
-                "id": "task-2",
+              "node_00000000-0000-4000-8000-000000000006": {
+                "id": "node_00000000-0000-4000-8000-000000000006",
                 "nodeType": "task",
                 "fields": {
                   "name": "评审使用示例",
-                  "estimateHours": 8,
                   "dueDay": 18,
                   "priority": "normal",
-                  "owner": "chen"
+                  "owner": "chen",
+                  "estimateHours": 8
                 }
               }
             },
             "edges": {
-              "contains-1": {
-                "id": "contains-1",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-1"
+              "edge_00000000-0000-4000-8000-000000000005": {
+                "id": "edge_00000000-0000-4000-8000-000000000005",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000004",
+                "relationType": "contains"
               },
-              "contains-2": {
-                "id": "contains-2",
-                "relationType": "contains",
-                "from": "project-1",
-                "to": "task-2"
+              "edge_00000000-0000-4000-8000-000000000007": {
+                "id": "edge_00000000-0000-4000-8000-000000000007",
+                "from": "node_00000000-0000-4000-8000-000000000003",
+                "to": "node_00000000-0000-4000-8000-000000000006",
+                "relationType": "contains"
               }
             }
           },
           "fieldIntents": {
-            "project-1": {
-              "/name": {
-                "kind": "set",
-                "value": "文档发布"
-              },
+            "node_00000000-0000-4000-8000-000000000003": {
               "/capacityHours": {
                 "kind": "set",
                 "value": 16
@@ -3794,12 +3900,20 @@
               "/deadlineDay": {
                 "kind": "set",
                 "value": 20
+              },
+              "/name": {
+                "kind": "set",
+                "value": "文档发布"
               }
             },
-            "task-1": {
+            "node_00000000-0000-4000-8000-000000000004": {
               "/name": {
                 "kind": "set",
                 "value": "编写快速入门"
+              },
+              "/priority": {
+                "kind": "set",
+                "value": "urgent"
               },
               "/estimateHours": {
                 "kind": "set",
@@ -3809,23 +3923,15 @@
                 "kind": "set",
                 "value": 20
               },
-              "/priority": {
-                "kind": "set",
-                "value": "urgent"
-              },
               "/owner": {
                 "kind": "set",
                 "value": "chen"
               }
             },
-            "task-2": {
+            "node_00000000-0000-4000-8000-000000000006": {
               "/name": {
                 "kind": "set",
                 "value": "评审使用示例"
-              },
-              "/estimateHours": {
-                "kind": "set",
-                "value": 8
               },
               "/dueDay": {
                 "kind": "set",
@@ -3838,23 +3944,31 @@
               "/owner": {
                 "kind": "set",
                 "value": "chen"
+              },
+              "/estimateHours": {
+                "kind": "set",
+                "value": 8
               }
             }
           },
+          "tombstones": {
+            "nodes": [],
+            "edges": []
+          },
           "formatVersion": 3,
-          "id": "70a102a9-1007-4159-8aeb-80d03f797a69",
+          "id": "00000000-0000-4000-8000-000000000002",
           "version": 5,
           "type": "example.project-tasks",
           "typeVersion": "2",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "status": "pending",
           "currentRunId": "demo-run-1",
           "targetId": "mock:local",
           "initialSnapshot": {
             "graph": {
               "nodes": {
-                "project-1": {
-                  "id": "project-1",
+                "node_00000000-0000-4000-8000-000000000003": {
+                  "id": "node_00000000-0000-4000-8000-000000000003",
                   "nodeType": "project",
                   "fields": {
                     "name": "文档发布",
@@ -3862,8 +3976,8 @@
                     "deadlineDay": 20
                   }
                 },
-                "task-1": {
-                  "id": "task-1",
+                "node_00000000-0000-4000-8000-000000000004": {
+                  "id": "node_00000000-0000-4000-8000-000000000004",
                   "nodeType": "task",
                   "fields": {
                     "name": "编写快速入门",
@@ -3873,8 +3987,8 @@
                     "owner": null
                   }
                 },
-                "task-2": {
-                  "id": "task-2",
+                "node_00000000-0000-4000-8000-000000000006": {
+                  "id": "node_00000000-0000-4000-8000-000000000006",
                   "nodeType": "task",
                   "fields": {
                     "name": "评审使用示例",
@@ -3886,22 +4000,22 @@
                 }
               },
               "edges": {
-                "contains-1": {
-                  "id": "contains-1",
-                  "relationType": "contains",
-                  "from": "project-1",
-                  "to": "task-1"
+                "edge_00000000-0000-4000-8000-000000000005": {
+                  "id": "edge_00000000-0000-4000-8000-000000000005",
+                  "from": "node_00000000-0000-4000-8000-000000000003",
+                  "to": "node_00000000-0000-4000-8000-000000000004",
+                  "relationType": "contains"
                 },
-                "contains-2": {
-                  "id": "contains-2",
-                  "relationType": "contains",
-                  "from": "project-1",
-                  "to": "task-2"
+                "edge_00000000-0000-4000-8000-000000000007": {
+                  "id": "edge_00000000-0000-4000-8000-000000000007",
+                  "from": "node_00000000-0000-4000-8000-000000000003",
+                  "to": "node_00000000-0000-4000-8000-000000000006",
+                  "relationType": "contains"
                 }
               }
             },
             "fieldIntents": {
-              "project-1": {
+              "node_00000000-0000-4000-8000-000000000003": {
                 "/name": {
                   "kind": "set",
                   "value": "文档发布"
@@ -3915,7 +4029,7 @@
                   "value": 20
                 }
               },
-              "task-1": {
+              "node_00000000-0000-4000-8000-000000000004": {
                 "/name": {
                   "kind": "set",
                   "value": "编写快速入门"
@@ -3937,7 +4051,7 @@
                   "value": null
                 }
               },
-              "task-2": {
+              "node_00000000-0000-4000-8000-000000000006": {
                 "/name": {
                   "kind": "set",
                   "value": "评审使用示例"
@@ -3963,19 +4077,15 @@
           },
           "publishedArtifactId": null,
           "lastPublishedAt": null,
-          "tombstones": {
-            "nodes": [],
-            "edges": []
-          },
-          "createdAt": "2026-09-16T07:00:33.359Z",
-          "updatedAt": "2026-09-16T07:00:33.373Z"
+          "createdAt": "2026-09-16T12:09:17.186Z",
+          "updatedAt": "2026-09-16T12:09:17.209Z"
         },
         "plan": [
           {
             "id": "project-1",
             "effect": {
               "kind": "create",
-              "nodeId": "project-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000003"
             },
             "payload": {
               "title": "文档发布",
@@ -3987,7 +4097,7 @@
             "id": "task-1",
             "effect": {
               "kind": "create",
-              "nodeId": "task-1"
+              "nodeId": "node_00000000-0000-4000-8000-000000000004"
             },
             "payload": {
               "title": "编写快速入门",
@@ -4007,7 +4117,7 @@
             "id": "task-2",
             "effect": {
               "kind": "create",
-              "nodeId": "task-2"
+              "nodeId": "node_00000000-0000-4000-8000-000000000006"
             },
             "payload": {
               "title": "评审使用示例",
@@ -4025,13 +4135,13 @@
           }
         ],
         "binding": {
-          "checkId": "356757b3-5e72-4ff2-8cc8-e6b2f1634e20",
-          "definitionDigest": "sha256:stagedwrite-json-v1:e35b00c507a2094ac016898c6eece10559c0daf1358fab06349f32798749a6b7",
+          "checkId": "00000000-0000-4000-8000-00000000001a",
+          "definitionDigest": "sha256:stagedwrite-json-v1:d838c4c0fac1f3d696df44356a3bbc7b10f3f443f0c02cee349eeb4805d0d984",
           "rulesDigest": "sha256:stagedwrite-json-v1:e537952d66ea39a287c827339c85fd61811965985b88673d51e23a6905a11f10",
           "executorId": "example.project-service",
           "executorVersion": "5",
           "target": "mock:local",
-          "planDigest": "sha256:stagedwrite-json-v1:8f4ddca9b6810fc7cd58cfd5e9a14b6a1e619e96ed89fca6254dbeae2889c45f"
+          "planDigest": "sha256:stagedwrite-json-v1:33e7ce27a6f2603cda290489a533ebc6dc5b670b484886294bb5adbfc4d11083"
         },
         "resourceRevision": 1
       },

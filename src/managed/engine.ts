@@ -1,4 +1,7 @@
-import { compileUpdate, type UpdateProjection } from "./update-plan.js";
+import { registeredTopology } from "../edit/registered-topology.js";
+import { validateIntentSnapshot } from "../edit/fields.js";
+import { protectIntentRepair } from "./edit-guards.js";
+import { compileUpdate, validateUpdatePlan, type UpdateProjection } from "./update-plan.js";
 import type { RemoteObservation } from "./types.js";
 import { randomUUID } from "node:crypto";
 import { DefinitionRegistry } from "../registry/registry.js";
@@ -11,11 +14,12 @@ import { validatePlan } from "../execution/plan.js";
 import { publicationId } from "../execution/publication.js";
 import { performance } from "node:perf_hooks";
 import type { DefinitionSelector } from "../registry/types.js";
-import type { GraphOp } from "../graph/types.js";
+import type { EditBatch } from "../edit/protocol.js";
+import { prepareEdit } from "./prepare-edit.js";
 import type { Step, ApplyOutcome, ReconcileOutcome, Event } from "../types.js";
 import type { GraphDiagnostic } from "../preflight/types.js";
 import { createMemoryBackend, lockResource } from "./storage.js";
-import { initialize, editIntent, toInternal, snapshot, same } from "./intent.js";
+import { snapshot, same } from "./intent.js";
 import type { ManagedOptions, ManagedEditResult, ManagedDraft, ManagedInitialIntent, ManagedState, ManagedRun, ManagedExecutor, ManagedCheck, Artifact, DraftLease, Attempt } from "./types.js";
 const key = (s: DefinitionSelector) => JSON.stringify([s.type, s.typeVersion]);
 const copy = <T>(v: T): T => structuredClone(v);
@@ -36,16 +40,16 @@ export function createStagedWrite(options: ManagedOptions) {
     const timeout = options.preflightTimeoutMs ?? 5000;
     const rules = (options.rules ?? []).map(r => ({ ...r })), asyncRules = (options.asyncRules ?? []).map(r => ({ ...r }));
     // Reuse the existing rule registration validation, not a second diagnostic protocol.
-    new GraphPreflight(registry, rules.map(r => ({ ...r, check: () => [] })));
-    new AsyncPreflight(registry, rules.map(r => ({ ...r, check: () => [] })), asyncRules.map(r => ({ ...r, check: async () => ({ status: "complete", diagnostics: [] }) })), timeout);
+    const preflight = new GraphPreflight(registry, rules);
+    const asyncCheck = new AsyncPreflight(registry, rules, asyncRules, timeout);
     const executors = new Map<string, ManagedExecutor>();
     for (const e of options.executors ?? []) {
         registry.getDefinition(e);
         if (executors.has(key(e)) || ![e.id, e.version, e.target].every(v => typeof v === "string" && v.trim()) || typeof e.plan !== "function" || typeof e.apply !== "function" || !(typeof e.reconcile === "function" || typeof e.reconcile?.unsupported === "string" && e.reconcile.unsupported.trim()))
             throw new Error("INVALID_EXECUTOR");
-        if (e.update !== undefined && (!e.update || typeof e.update.inspect !== "function"))
+        if (e.update !== undefined && (!e.update || typeof e.update.inspect !== "function" || e.update.plan !== undefined && typeof e.update.plan !== "function"))
             throw new Error("INVALID_UPDATE_INSPECTOR");
-        executors.set(key(e), { ...e, ...(e.update ? { update: { inspect: e.update.inspect.bind(e.update) } } : {}), plan: e.plan.bind(e), apply: e.apply.bind(e), reconcile: typeof e.reconcile === "function" ? e.reconcile.bind(e) : { ...e.reconcile } });
+        executors.set(key(e), { ...e, ...(e.update ? { update: { inspect: e.update.inspect.bind(e.update), ...(e.update.plan ? { plan: e.update.plan.bind(e.update) } : {}) } } : {}), plan: e.plan.bind(e), apply: e.apply.bind(e), reconcile: typeof e.reconcile === "function" ? e.reconcile.bind(e) : { ...e.reconcile } });
     }
     if (executors.size)
         for (const s of registry.selectors())
@@ -55,7 +59,7 @@ export function createStagedWrite(options: ManagedOptions) {
     const open = () => { if (closed)
         throw new Error("STORE_CLOSED"); };
     const need = async (id: string) => { open(); const s = await storage.read(id); if (!s)
-        throw new Error("DRAFT_NOT_FOUND"); toInternal(s.draft); if (registry.getDefinition(s.draft).digest !== s.draft.definitionDigest)
+        throw new Error("DRAFT_NOT_FOUND"); validateIntentSnapshot(registry, s.draft, s.draft); if (registry.getDefinition(s.draft).digest !== s.draft.definitionDigest)
         throw new Error("DEFINITION_MISMATCH"); return s; };
     async function withLease<T>(id: string, work: (lease: DraftLease, signal: AbortSignal) => Promise<T>): Promise<T> {
         open();
@@ -114,20 +118,9 @@ export function createStagedWrite(options: ManagedOptions) {
         const r = s.draft.currentRunId ? s.runs[s.draft.currentRunId] : undefined;
         if (!r)
             return;
-        if (r.state === "published")
-            throw new Error("UPDATE_NOT_SUPPORTED");
         const old = s.artifacts[r.artifactId]!.draft;
-        if (!same(old.graph.edges, d.graph.edges) || !same(Object.keys(old.graph.nodes).sort(), Object.keys(d.graph.nodes).sort()))
-            throw new Error("REPAIR_TOPOLOGY_CHANGED");
-        for (const n of Object.keys(old.graph.nodes))
-            if (old.graph.nodes[n]!.nodeType !== d.graph.nodes[n]!.nodeType)
-                throw new Error("REPAIR_TOPOLOGY_CHANGED");
-        for (const step of r.steps)
-            if (step.status === "applied") {
-                const n = step.effect!.nodeId;
-                if (!same(old.graph.nodes[n], d.graph.nodes[n]) || !same(old.fieldIntents[n], d.fieldIntents[n]))
-                    throw new Error("APPLIED_STEP_IMMUTABLE");
-            }
+        protectIntentRepair(d, { state: r.state, adopted: old,
+            successfulNodes: r.steps.filter(step => step.status === "applied").map(step => step.effect!.nodeId) });
         if (nextPlan) {
             if (nextPlan.length !== r.steps.length)
                 throw new Error("REPAIR_TOPOLOGY_CHANGED");
@@ -140,24 +133,21 @@ export function createStagedWrite(options: ManagedOptions) {
             }
         }
     }
+    const baselineOf = (s: ManagedState) => s.draft.publishedArtifactId ? s.artifacts[s.draft.publishedArtifactId]!.draft : s.draft.initialSnapshot;
     function response(s: ManagedState, r: ManagedRun, check?: ManagedCheck) {
         const diagnostics: GraphDiagnostic[] = r.interruption ? [copy(r.interruption)] : [];
-        const d = toInternal(s.draft);
+        const d = s.draft;
         for (const step of r.steps)
             if ((step.status !== "applied" || step.feedback?.code === "CONFIRMED_FACT_INVALID") && step.feedback) {
-                const f = step.feedback, accepted = (f.diagnostics ?? []).filter(x => validDiagnostic(x as unknown as Json, registry, d));
+                const f = step.feedback, accepted = (f.diagnostics ?? []).filter(x => validDiagnostic(x as unknown as Json, registry, d, baselineOf(s)));
                 diagnostics.push(...copy(accepted));
                 if (!accepted.length)
                     diagnostics.push({ code: f.code ?? `execution.${step.status}`, path: `/nodes/${step.effect!.nodeId.replaceAll("~", "~0").replaceAll("/", "~1")}`, message: f.message ?? f.reason ?? "Execution needs attention", ...(step.status === "applied" ? { severity: "warning" as const } : {}) });
             }
-        return { ...copy(r), previewVersion: s.draft.version, preview: check?.preview ?? previewDraft(d, registry.getDefinition(s.draft).definition), diagnostics: check?.diagnostics ?? diagnostics, ...(check ? { check } : {}) };
+        return { ...copy(r), previewVersion: s.draft.version, preview: check?.preview ?? previewDraft(d, registry), diagnostics: check?.diagnostics ?? diagnostics, ...(check ? { check } : {}) };
     }
     function rulesDigest(d: ManagedDraft) {
-        const mapped = rules.map(r => ({ ...r, check: () => [] }));
-        const sync = new GraphPreflight(registry, mapped);
-        const asyncCheck = new AsyncPreflight(registry, mapped, asyncRules.map(r => ({ ...r, check: async () => ({ status: "complete" as const, diagnostics: [] }) })), timeout);
-        const internal = toInternal(d);
-        return asyncCheck.digest(internal, sync.rulesDigest(internal));
+        return asyncCheck.digest(d, preflight.rulesDigest(d));
     }
     function validateBinding(s: ManagedState, r: ManagedRun, e: ManagedExecutor) {
         const b = s.artifacts[r.artifactId]!.binding;
@@ -171,16 +161,12 @@ export function createStagedWrite(options: ManagedOptions) {
         artifact?: Artifact;
     }> {
         const deadline = performance.now() + timeout;
-        const draft = copy(s.draft), internal = toInternal(draft), frozen = deepFreeze(copy(draft));
-        const mapped = rules.map(r => ({ ...r, check: () => r.check(frozen) }));
-        const preflight = new GraphPreflight(registry, mapped);
-        const asyncCheck = new AsyncPreflight(registry, mapped, asyncRules.map(r => ({ ...r, check: (_d: unknown, c: {
-                signal: AbortSignal;
-            }) => r.check(frozen, c) })), timeout);
-        let check: ManagedCheck = preflight.run(internal);
-        check.rulesDigest = asyncCheck.digest(internal, preflight.rulesDigest(internal));
+        const draft = copy(s.draft), frozen = deepFreeze(copy(draft));
+        const baseline = baselineOf(s);
+        let check: ManagedCheck = preflight.run(draft, baseline);
+        check.rulesDigest = asyncCheck.digest(draft, preflight.rulesDigest(draft));
         if (asyncRules.length)
-            check = await asyncCheck.run(internal, check, deadline);
+            check = await asyncCheck.run(draft, check, deadline, baseline);
         if (draft.currentRunId)
             check.executionHint = { runId: draft.currentRunId, nextAction: s.runs[draft.currentRunId]?.state === "published" ? "observe" : "resume" };
         const e = executors.get(key(draft));
@@ -204,11 +190,14 @@ export function createStagedWrite(options: ManagedOptions) {
                         Object.keys(data).some(k => !["status", "projections", "observations", "diagnostics"].includes(k)) ||
                         data.diagnostics !== undefined && !Array.isArray(data.diagnostics)) throw new Error("INVALID_UPDATE_OBSERVATION");
                     const compiled = compileUpdate(s, data.projections as unknown as UpdateProjection[], data.observations as unknown as RemoteObservation[]);
-                    if (compiled.status === "passed") slots = { slots: compiled.slots };
+                    if (compiled.status === "passed") {
+                        slots = { slots: compiled.slots };
+                        if (inspector.plan) slots.plan = validateUpdatePlan(inspector.plan(frozen, deepFreeze(copy(compiled))), compiled, s);
+                    }
                     return { status: "complete" as const, diagnostics: [...(data.diagnostics ?? []) as unknown as GraphDiagnostic[], ...compiled.diagnostics] };
                 },
             }], timeout);
-            check = await reader.run(internal, check, deadline);
+            check = await reader.run(draft, check, deadline, baseline);
             if (check.status === "passed" && slots) check.updatePreview = copy(slots);
             return { check };
         }
@@ -447,32 +436,41 @@ export function createStagedWrite(options: ManagedOptions) {
         }
     }
     const api = {
-        async create(selector: DefinitionSelector, initial: ManagedInitialIntent): Promise<ManagedDraft> {
-            const id = randomUUID(), time = new Date().toISOString(), empty = { graph: { nodes: {}, edges: {} }, fieldIntents: {} };
-            const draft = initialize(registry, { ...copy(empty), formatVersion: 3, id, version: 0, ...selector, definitionDigest: registry.getDefinition(selector).digest, status: "pending", currentRunId: null, targetId: null, initialSnapshot: copy(empty), publishedArtifactId: null, lastPublishedAt: null, tombstones: { nodes: [], edges: [] }, createdAt: time, updatedAt: time }, initial);
+        async create(selector: DefinitionSelector, initial: ManagedInitialIntent): Promise<import("../edit/results.js").CreateReceipt<ManagedDraft>> {
+            const id = randomUUID(), time = new Date().toISOString();
+            const expanded = registeredTopology(registry, selector).initialize(initial);
+            const initialSnapshot = snapshot(expanded.candidate);
+            const draft: ManagedDraft = { ...expanded.candidate, formatVersion: 3, id, version: 0, ...selector, definitionDigest: registry.getDefinition(selector).digest, status: "pending", currentRunId: null, targetId: null, initialSnapshot, publishedArtifactId: null, lastPublishedAt: null, tombstones: { nodes: [], edges: [] }, createdAt: time, updatedAt: time };
             await withLease(id, l => storage.transact(id, l, prior => { if (prior)
                 throw new Error("DRAFT_EXISTS"); return { draft, checkEpoch: 0, check: null, artifacts: {}, runs: {}, bindings: {}, resourceRevision: 0, lateFacts: [], remoteFacts: {}, latestFactByNode: {}, publications: {} }; }));
-            return copy(draft);
+            return { draft: copy(draft), createdRefs: copy(expanded.createdRefs) };
         },
         async getDraft(id: string) { return copy((await need(id)).draft); },
         async getBindings(id: string) { return copy((await need(id)).bindings); },
         async getArtifact(id: string, artifactId: string) { const artifacts = (await need(id)).artifacts; const a = Object.hasOwn(artifacts, artifactId) ? artifacts[artifactId] : undefined; if (!a)
             throw new Error("ARTIFACT_NOT_FOUND"); return copy(a); },
-        async preview(id: string, version: number, ops: readonly GraphOp[]) { const s = await need(id); const baseline = s.draft.publishedArtifactId ? s.artifacts[s.draft.publishedArtifactId]!.draft : s.draft.initialSnapshot; return editIntent(registry, s.draft, baseline, version, ops); },
-        async edit(id: string, version: number, ops: readonly GraphOp[]): Promise<ManagedEditResult> {
+        async preview(id: string, version: number, batch: EditBatch) {
+            const s = await need(id);
+            if (s.draft.status === "published") throw new Error("UPDATE_NOT_SUPPORTED");
+            const baseline = baselineOf(s);
+            const out = prepareEdit(registry, s.draft, baseline, version, batch, { preview: true, now: new Date().toISOString() });
+            protect(s, out.candidate);
+            return out.preview;
+        },
+        async edit(id: string, version: number, batch: EditBatch): Promise<ManagedEditResult> {
             return withLease(id, async (l) => {
-                let changes: ReturnType<typeof editIntent>["changes"] = [];
-                const s = await tx(id, l, current => {
+                let receipt: ManagedEditResult;
+                await tx(id, l, current => {
                     if (current.draft.status === "published")
                         throw new Error("UPDATE_NOT_SUPPORTED");
-                    const baseline = current.draft.publishedArtifactId ? current.artifacts[current.draft.publishedArtifactId]!.draft : current.draft.initialSnapshot;
-                    const out = editIntent(registry, current.draft, baseline, version, ops);
+                    const baseline = baselineOf(current);
+                    const out = prepareEdit(registry, current.draft, baseline, version, batch, { preview: false, now: new Date().toISOString() });
                     protect(current, out.candidate);
-                    changes = out.changes;
+                    receipt = out.receipt;
                     current.draft = out.candidate;
                     current.check = null;
                 });
-                return { draftId: s.draft.id, version: s.draft.version, preflightRequired: true, changes: copy(changes) };
+                return copy(receipt!);
             });
         },
         async preflight(id: string) { open(); active++; try {
@@ -481,7 +479,7 @@ export function createStagedWrite(options: ManagedOptions) {
         finally {
             active--;
         } },
-        async getCheck(id: string) { const s = await need(id); if (!s.check || s.check.version !== s.draft.version || s.check.rulesDigest !== rulesDigest(s.draft))
+        async getCheck(id: string) { const s = await need(id); if (!s.check || s.check.formatVersion !== 3 || s.check.version !== s.draft.version || s.check.rulesDigest !== rulesDigest(s.draft))
             throw new Error("CHECK_NOT_CURRENT"); return copy(s.check); },
         async getRun(runId: string) { const id = await storage.findRun(runId); if (!id)
             throw new Error("RUN_NOT_FOUND"); const s = await need(id); return response(s, s.runs[runId]!); },
@@ -494,6 +492,11 @@ export function createStagedWrite(options: ManagedOptions) {
                 if (publishOptions !== undefined)
                     publicationId(publishOptions);
                 let s = await need(id);
+                const adopted = s.publications[certificate];
+                if (adopted?.kind === "run") {
+                    if (publishOptions?.runId && publishOptions.runId !== adopted.runId) throw new Error(`RUN_ID_CONFLICT: ${adopted.runId}`);
+                    return response(s, s.runs[adopted.runId]!);
+                }
                 if (s.draft.currentRunId) {
                     if (publishOptions?.runId && publishOptions.runId !== s.draft.currentRunId)
                         throw new Error(`RUN_ID_CONFLICT: ${s.draft.currentRunId}`);
@@ -506,13 +509,14 @@ export function createStagedWrite(options: ManagedOptions) {
                     if (current.draft.currentRunId)
                         throw new Error("INITIAL_RUN_ALREADY_EXISTS");
                     const check = current.check, a = current.artifacts[certificate];
-                    if (!check || check.status !== "passed" || check.certificate !== certificate || !a || a.draft.version !== current.draft.version || a.resourceRevision !== current.resourceRevision || !same(snapshot(a.draft), snapshot(current.draft)))
+                    if (!check || check.formatVersion !== 3 || check.status !== "passed" || check.certificate !== certificate || !a || a.draft.version !== current.draft.version || a.resourceRevision !== current.resourceRevision || !same(snapshot(a.draft), snapshot(current.draft)))
                         throw new Error("PREFLIGHT_REQUIRED");
                     if (a.binding.definitionDigest !== current.draft.definitionDigest || a.binding.rulesDigest !== rulesDigest(current.draft))
                         throw new Error("REGISTRATION_BINDING_MISMATCH");
                     if (a.binding.executorId !== e.id || a.binding.executorVersion !== e.version || a.binding.target !== e.target)
                         throw new Error("EXECUTOR_BINDING_MISMATCH");
                     current.runs[runId] = { id: runId, draftId: id, kind: "initial_create", version: current.draft.version, state: "running", artifactId: a.id, initialArtifactId: a.id, certificate, revision: 0, revisions: [], attempts: [], events: [], steps: a.plan.map(st => ({ ...copy(st), key: JSON.stringify([runId, st.id, 0]), status: "ready" })) };
+                    current.publications[certificate] = { kind: "run", certificate, draftId: id, version: a.draft.version, runId, adoptedAt: new Date().toISOString() };
                     current.draft.currentRunId = runId;
                     current.draft.targetId = e.target;
                 });
@@ -560,6 +564,7 @@ export function createStagedWrite(options: ManagedOptions) {
                             const attempted = run.attempts.some(a => a.stepId === st.id);
                             return { ...copy(st), key: changed && attempted ? JSON.stringify([runId, st.id, run.revision]) : old.key, status: "ready", ...(changed && attempted ? { requestRevision: run.revision } : {}) };
                         });
+                        current.publications[a.id] = { kind: "run", certificate: a.id, draftId: id, version: a.draft.version, runId, adoptedAt: new Date().toISOString() };
                         run.artifactId = a.id;
                         run.certificate = a.id;
                         run.version = a.draft.version;

@@ -48,6 +48,18 @@ node --env-file=.env.stripe examples/stripe/run.mjs \
 
 两次 resume 前都会关闭并重新打开 SQLite 后端。**年度回执丢失是显式故障注入，不是本次真实遇到了网络超时。币种拒绝和所有资源创建、查证均为真实 Stripe 请求。** 没有调用大模型；`run.mjs` 作为调用方明确选择文档描述的 HKD 修复，规则不会自动替用户决定。
 
+修复输入使用同一双通道协议：
+
+```js
+await engine.edit(draft.id, draft.version, {
+  patches: [{ op: 'set', ref: catalogRefs(draft).monthly, scope: 'canonical', path: '/currency', value: 'hkd' }],
+});
+```
+
+`create(selector, initialIntent(experiment))` 接收一个 Product root 和两个嵌套 Price spec，返回 `{draft, createdRefs}`。例如 `/roots/0/relations/pricedBy/0` 对应月付节点的服务端 ref。`catalogRefs` 从当前图的类型、关系和本例唯一的周期字段找回业务角色；它不是硬编码节点 ID。
+
+步骤 ID `product/monthly/annual` 属于 adapter 的计划身份，`Step.effect.nodeId` 则使用真实节点 ref。远端报错和候选 repairOps 定位后者；重开 SQLite 后也不依赖某次进程内保存的别名表。关系注册显式声明 ownership/cardinality。
+
 ## 中断后继续
 
 保留原目录、配置和样例版本：

@@ -1,3 +1,4 @@
+export type { Json } from "./registry/json.js";
 export { createStagedWrite } from "./managed/engine.js";
 export { createMemoryBackend, createSqliteBackend } from "./managed/storage.js";
 export type * from "./managed/types.js";
@@ -5,7 +6,10 @@ export type { Value, Step, ExecutionStep, Event, ApplyOutcome, ReconcileOutcome,
 export { defineDraftType } from "./registry/types.js";
 export { DefinitionAssemblyError } from "./registry/registry.js";
 export type * from "./registry/types.js";
-export { GraphEditError } from "./graph/types.js";
-export type { GraphEdge, GraphOp, GraphChange, GraphIssue } from "./graph/types.js";
+export type { GraphEdge } from "./graph/types.js";
 export type { GraphDiagnostic, GraphCandidate, GraphRepair, SourcedGraphDiagnostic, PendingRule, GraphDraftPreview, PreviewField } from "./preflight/types.js";
 export type { PublishOptions } from "./execution/publication.js";
+export type { EditBatch, FieldPatch, TopologyPatch, NodeSpec, NodeInput, CreatedRef, InitialIntent } from "./edit/protocol.js";
+export { EditInputError } from "./edit/protocol.js";
+export type { EditReceipt, EditPreview, EditChange, CreateReceipt } from "./edit/results.js";
+export { editBatchSchema, initialIntentSchema } from "./edit/tool-schema.js";

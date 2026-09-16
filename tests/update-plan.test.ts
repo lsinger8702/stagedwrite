@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createStagedWrite, createMemoryBackend, defineDraftType } from "../src/index.js";
-import { compileUpdate, type UpdateProjection } from "../src/managed/update-plan.js";
+import { compileUpdate, validateUpdatePlan, type UpdateProjection } from "../src/managed/update-plan.js";
 import type { NormalizedValue, RemoteObservation } from "../src/managed/types.js";
 const value = (v: string | number | boolean | null): NormalizedValue => ({ kind: "value", value: v });
 async function setup(B = value("A"), D = value("B"), O = value("A")) {
     const definition = defineDraftType({ id: "plan.tasks", version: "1", nodeTypes: { task: { valueSchema: { type: "object", properties: { title: { type: ["string", "null"] }, note: { type: "string" } }, additionalProperties: false } } }, relationTypes: {} });
     const selector = { type: definition.id, typeVersion: "1" }, backend = createMemoryBackend();
-    const e = createStagedWrite({ definitions: [definition], ...backend, executors: [{ ...selector, id: "tasks", version: "1", target: "test", plan: d => Object.values(d.graph.nodes).map(n => ({ id: n.id, payload: n.fields, effect: { kind: "create", nodeId: n.id } })), apply: async () => ({ kind: "applied", remoteRef: "remote-a" }), reconcile: { unsupported: "no evidence" } }] });
-    const draft = await e.create(selector, { nodes: { "a/b": { id: "a/b", nodeType: "task", fields: { title: "A" } } }, edges: {} });
+    const e = createStagedWrite({ definitions: [definition], ...backend, executors: [{ ...selector, id: "tasks", version: "1", target: "test", plan: d => Object.values(d.graph.nodes).map(n => ({ id: "a/b", payload: n.fields as Record<string, import("../src/index.js").Value>, effect: { kind: "create", nodeId: n.id } })), apply: async () => ({ kind: "applied", remoteRef: "remote-a" }), reconcile: { unsupported: "no evidence" } }] });
+    const { draft, createdRefs } = await e.create(selector, { roots: [{ nodeType: "task", fields: { title: "A" } }] });
     const check = await e.preflight(draft.id), run = await e.publish(draft.id, check.certificate!);
-    const s = (await backend.storage.read(draft.id))!; await e.close();
+    // Deliberately give this detached pure-compiler fixture an escaped identity.
+    // The live engine and its store retain the server-generated ref.
+    const s: NonNullable<Awaited<ReturnType<typeof backend.storage.read>>> = JSON.parse(JSON.stringify((await backend.storage.read(draft.id))!).replaceAll(createdRefs[0]!.ref, "a/b")); await e.close();
     // Compiler fixtures are detached copies; the public update entry remains disabled.
     s.draft.version++; s.draft.status = "pending";
     s.draft.fieldIntents["a/b"]!["/title"] = D.kind === "value" ? { kind: "set", value: D.value } : { kind: "remove" };
@@ -83,4 +85,23 @@ test("update diff: output is detached and recompiles against each fresh observat
     assert.deepEqual(o[0]!.values.title, value("A"));
     o[0]!.values.title = value("external");
     assert.equal(compileUpdate(s,p,o).status, "blocked");
+});
+
+test("update plan: shared effects preserve identity and cannot hide changes as noop", async () => {
+    const { s, p, o } = await setup(); const compiled = compileUpdate(s,p,o); assert.equal(compiled.status, "passed");
+    if (compiled.status !== "passed") return;
+    const plan = [{ id: "a/b", payload: { title: "B" }, effect: { kind: "update" as const, nodeId: "a/b", remoteId: "remote-a" } }];
+    assert.deepEqual(validateUpdatePlan(plan, compiled, s), plan);
+    assert.throws(() => validateUpdatePlan([{ ...plan[0], effect: { kind: "noop", nodeId: "a/b", remoteId: "remote-a" }, payload: {} }], compiled, s), /UPDATE_EFFECT_MISMATCH/);
+    assert.throws(() => validateUpdatePlan([{ ...plan[0], effect: { ...plan[0]!.effect, remoteId: "different" } }], compiled, s), /UPDATE_EFFECT_MISMATCH/);
+    assert.throws(() => validateUpdatePlan([{ ...plan[0], id: "renamed" }], compiled, s), /UPDATE_PLAN_TOPOLOGY/);
+    assert.throws(() => validateUpdatePlan([{ ...plan[0], effect: { kind: "create", nodeId: "a/b" } }], compiled, s), /INVALID_PLAN/);
+});
+test("update plan: noop cannot carry a payload or an input reference", async () => {
+    const { s, p, o } = await setup(value("A"), value("A"), value("A")); const compiled = compileUpdate(s,p,o);
+    assert.equal(compiled.status, "passed"); if (compiled.status !== "passed") return;
+    const step = { id: "a/b", payload: {}, effect: { kind: "noop" as const, nodeId: "a/b", remoteId: "remote-a" } };
+    assert.deepEqual(validateUpdatePlan([step], compiled, s), [step]);
+    assert.throws(() => validateUpdatePlan([{ ...step, payload: { title: "hidden write" } }], compiled, s), /INVALID_NOOP_PLAN/);
+    assert.throws(() => validateUpdatePlan([{ ...step, inputRefs: {} }], compiled, s), /INVALID_NOOP_PLAN/);
 });

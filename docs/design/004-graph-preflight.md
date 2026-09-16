@@ -2,7 +2,7 @@
 
 **设计约束：遵循 [000 项目原则](000-project-principles.md)；原则冲突须先与项目所有者讨论并取得明确同意。本文中的阶段实现记录不覆盖主线，publish/resume 目标及当前差异以 [018](018-draft-lifecycle-proposal.md) 为准。**
 
-状态：已实现；管理协议仍使用诊断与 preview 契约 formatVersion=2。持久化 Draft 为 formatVersion=3，规则输入是 ManagedDraft，字段为普通值并另附 fieldIntents；编译与发布见 [018](018-draft-lifecycle-proposal.md)。
+状态：已实现；诊断与 preview 契约为 formatVersion=3（fields 键为 canonical JSON Pointer）。持久化 Draft 为 formatVersion=3，规则输入是 ManagedDraft，字段为普通值并另附 fieldIntents；编译与发布见 [018](018-draft-lifecycle-proposal.md)。
 
 ## 目的与边界
 
@@ -23,20 +23,20 @@ Preflight 检查当前图，向调用方返回具体问题和足够的当前状�
 | message | 必填，说明当前哪里不符合什么条件；尽量写清当前值和相关事实 |
 | severity | 可选 error 或 warning，缺省 error；响应中始终补齐 |
 | hint | 可选提示，可解释方向、约束和选择条件，不代替用户作决定 |
-| candidates | 可选 `{value,label?,message?,metadata?,repairOps?}[]`；value 为标量（含 null），metadata 为 JSON 对象，repairOps 为选择该候选时可考虑的一整批 GraphOp |
+| candidates | 可选 `{value,label?,message?,metadata?,repairOps?}[]`；value 为标量（含 null），metadata 为 JSON 对象，repairOps 为选择该候选时可考虑的一个 EditBatch |
 | excludedCandidates | 可选 `{value,label?,message?,metadata?}[]`，仅解释被排除的值，不包含 repairOps，不作为可选项 |
-| repairs | 可选 `{id?,message,ops:GraphOp[]}[]`，每项为独立候选修复方案；数组不是必须全部执行的步骤列表 |
+| repairs | 可选 `{id?,message,ops:EditBatch}[]`，每项为独立候选修复方案；数组不是必须全部执行的步骤列表 |
 | constraintIds | 可选字符串数组，规则作者声明本次采用的约束身份；库不自动解析或执行这些约束 |
 | stage | 可选来源阶段标签，不是内建执行阶段枚举 |
 | retryable / retryAfterSeconds | 可选预检重试建议；间隔为非负安全整数秒且要求 retryable=true，不调度重试、不授权 publish/resume |
 | metadata | 可选 JSON 对象，携带当前问题的结构化事实、单位或其他补充上下文 |
 | related | 可选图根 JSON Pointer 数组，定位与问题有关的其他节点或字段 |
 
-引擎补充 source（builtin/rule/executor 身份与版本）。path 和 related 使用 JSON Pointer 转义，例如节点 a/b 的字段 name 对应 `/nodes/a~1b/fields/name`。编辑 OP 使用 `{nodeId:"a/b",path:"/name"}`，两者分别针对图根和节点字段。
+引擎补充 source（builtin/rule/executor 身份与版本）。path 和 related 使用 JSON Pointer 转义，例如节点 a/b 的字段 name 对应 `/nodes/a~1b/fields/name`。编辑 OP 使用 `{op:"set",ref:"a/b",scope:"canonical",path:"/name",value:"..."}`，两者分别针对图根和节点字段。
 
 **候选值和候选 OP 都是可选辅助信息。只返回 code/path/message 的规则仍然合法；不是每个问题都必须能给出修复方案。**
 
-候选项的 repairOps 与 repairs 中每组 ops 都是一批独立 GraphOp。库用现有纯 OP 预演验证其在被检查图上的结构合法性，不写草稿，不运行这些候选的业务预检，不保证能消除所有问题或符合用户意图。非法候选 OP 使该规则整批输出成为 rule.error/incomplete，不能悄悄丢弃错误提示。候选值不带 OP 时仍只是辅助数据，不保证 schema 或业务适用性。
+候选项的 repairOps 与 repairs 中每组 ops 都是一个独立 EditBatch。库用现有纯 OP 预演验证其在被检查图上的结构合法性，不写草稿，不运行这些候选的业务预检，不保证能消除所有问题或符合用户意图。非法候选 OP 使该规则整批输出成为 rule.error/incomplete，不能悄悄丢弃错误提示。候选值不带 OP 时仍只是辅助数据，不保证 schema 或业务适用性。
 
 调用方/LLM 可以选择一组、组合其中部分、修改或另写方案；最终批次必须走普通 edit 的版本、schema、图完整性检查，然后重新 preflight。不能把互斥方案全部连接执行。预检不自动应用 OP，也不把候选当授权。
 
@@ -48,7 +48,9 @@ Preflight 检查当前图，向调用方返回具体问题和足够的当前状�
 
 GraphCheck 始终包含 preview: GraphDraftPreview，包括 passed、blocked、pending、incomplete 四种结果及计划生成失败。它与 diagnostics 使用同一个被检查的 Draft 版本，而非额外读取的最新草稿。
 
-预览保留 Draft 身份、定义绑定、节点 ID/类型、全部边、tombstones 和现有来源元数据。每个已有节点列出 schema 定义的所有字段：
+预览保留 Draft 身份、定义绑定、节点 ID/类型、全部边、tombstones 和现有来源元数据。每个已有节点按解析后 Schema 列出全部注册字段路径：fields["/profile/name"] 对应该节点的 /profile/name。对象父路径的 value 是重建后的业务对象，子路径分别展示三态；父 remove 向子字段展示 clear。数组整值展示，不列索引路径。包括本地 $ref 展开和 JSON Pointer 转义。
+
+字段状态：
 
 - `{kind:"value",value:...}`：显式值，包括 schema 允许的 null。
 - `{kind:"clear"}`：显式清空（remove）。
@@ -58,7 +60,7 @@ GraphCheck 始终包含 preview: GraphDraftPreview，包括 passed、blocked、p
 
 ```ts
 const check = await engine.preflight(draftId);
-// Application supplies check + user intent to its LLM and receives chosen GraphOp[].
+// Application supplies check + user intent to its LLM and receives chosen EditBatch.
 // Use the version from that response, never silently replace it with a later version.
 const updated = await engine.edit(check.draftId, check.version, chosenOps);
 const next = await engine.preflight(updated.draftId);
@@ -86,7 +88,7 @@ check 绑定 draftId/version/definitionDigest/rulesDigest 和随机 checkId。�
 - 失败编辑和 OP 预演保留有效检查。LLM 返回的旧版本 OP 被 CAS 拒绝。
 - 同草稿回调重入编辑/预检被 CHECK_BUSY 拒绝。跨连接编辑或较新检查通过版本/epoch 校验阻止旧结果落库。
 - getCheck 只返回最新匹配结果。blocked/incomplete 也可读取，但调用方必须检查 status。
-- 本次新增字段全部可选，保持 formatVersion: 2；原有最小规则及持久化检查仍可读取。formatVersion: 2 标识诊断与 preview 响应契约；旧格式检查必须重新 preflight。格式版本独立于执行绑定的 rulesDigest，单纯响应升级不改变已记录执行的规则身份。
+- 当前 formatVersion: 3 标识诊断与 preview 响应契约。fields 键由字段名改为 JSON Pointer，列出嵌套对象路径及全部已注册子路径；旧格式检查必须重新 preflight，不能经 getCheck 或首次 publish 使用。格式版本独立于执行绑定的 rulesDigest，已采用 Run 仍按原执行身份恢复。
 - 旧规则中的 resolution 需移除并升规则版本。改变实际规则身份仍受现有恢复绑定约束；不要为恢复旧 run 悄悄替换其规则。
 
 ## 验证
@@ -136,3 +138,11 @@ const check = await engine.preflight(draft.id);
 publish/resume 的接入方可在明确的执行结果中附带可选 code、message、diagnostics。管理协议执行响应返回 ManagedRun 执行事实、对应 preview 与 GraphDiagnostic[]。诊断结构与本节相同，但不会将诊断当成远端未生效证据。
 
 resume 接受修复后的 Draft 时会重新执行本节预检；未通过则响应额外携带 check，preview/diagnostics 属于该修复版本，Run.version 仍为上次获准执行版本。下一次 edit 使用 preview.version。详见 018 的修复续作方案。
+
+## 迁移接线记录（2026-09-16）
+
+预检内部直接读取 ManagedDraft，与规则公开输入保持一致，不再先转成标量包装图再用回调闭包转换回来。候选修复校验使用当前 Draft 的固定基线，与真实 edit 的 reset 一致；基线由引擎从 initialSnapshot 或 publishedArtifactId 对应 Artifact 选取，规则不能另行指定。
+
+公开 edit/preview 与候选修复已切换双通道 EditBatch；嵌套 preview 已接通，准确状态见 [任务账本](../tasks/three-state-op-migration.md)。规则注册复用不代表检查结果缓存；每次 preflight 仍执行适用规则。
+
+当前 ManagedDraft 的 graph.fields 与 set 声明值使用 Json，Step.payload 与远端归一化事实仍保持独立类型。公开 create 接收 roots/spec 并返回服务端 createdRefs；edit/preview 已接入三态批次与真实存储事务。
