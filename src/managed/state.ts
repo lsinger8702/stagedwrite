@@ -1,3 +1,5 @@
+import { noopFactId } from "./update-adoption.js";
+import { validateUpdateArtifact, validateUpdateAttempt, updateOutcome, validateSatisfiedSlot } from "./update-evidence.js";
 import { validateStoredSnapshot } from "./snapshot.js";
 import type { ManagedState, Artifact } from "./types.js";
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -28,9 +30,20 @@ function validateStateContent(id: string, s: ManagedState, artifactsToValidate: 
     for (const [rid, r] of Object.entries(s.runs)) {
         requireState(r.id === rid && r.draftId === id && ["initial_create", "update"].includes(r.kind), "RUN_IDENTITY_MISMATCH");
         requireState(s.artifacts[r.artifactId] && s.artifacts[r.initialArtifactId], "RUN_INPUT_MISSING");
+        requireState([r.initialArtifactId, r.artifactId, ...r.revisions.map(v => v.artifactId)].every(aid => !!s.artifacts[aid]?.update === (r.kind === "update")), "RUN_ARTIFACT_KIND_MISMATCH");
         for (const a of r.attempts) requireState(a.request && a.request.step.id === a.stepId && same(a.request.step.payload, a.input) && a.request.target === s.artifacts[r.initialArtifactId]!.binding.target, "ATTEMPT_REQUEST_MISMATCH");
+        for (const a of r.attempts) {
+            validateUpdateAttempt(s, r, a);
+            if (a.request.step.effect.kind === "update" && a.status === "applied")
+                requireState(a.outcome?.kind === "applied" && updateOutcome(s, a, a.outcome).kind === "applied", "UPDATE_RECEIPT_MISMATCH");
+        }
+        for (const step of r.steps) validateSatisfiedSlot(s, r, step);
         requireState(r.revisions.every(v => s.artifacts[v.artifactId]), "RUN_INPUT_MISSING");
         requireState(r.state !== "published" || !r.attempts.some(a => a.status === "pending" || a.status === "unknown"), "UNRESOLVED_PUBLICATION");
+        if (r.kind === "update" && r.state === "published") requireState(r.steps.every(step => step.status === "satisfied" ||
+            step.status === "applied" && r.attempts.some(a => a.stepId === step.id && a.key === step.key && a.status === "applied" &&
+                a.outcome?.kind === "applied" && a.outcome.remoteRef === step.remoteRef && Object.values(s.remoteFacts).some(f =>
+                    f.source.kind === "attempt" && f.source.runId === rid && f.source.stepId === step.id && f.source.attemptNumber === a.number))), "UPDATE_COMPLETION_EVIDENCE_MISSING");
     }
     for (const [aid, a] of Object.entries(s.artifacts))
         requireState(a.id === aid && a.draft.id === id, "ARTIFACT_IDENTITY_MISMATCH");
@@ -52,7 +65,7 @@ function validateStateContent(id: string, s: ManagedState, artifactsToValidate: 
                 a.request.step.effect.nodeId === f.nodeId, "FACT_EVIDENCE_MISSING");
         } else {
             const source = f.source;
-            const o = s.artifacts[source.artifactId]?.observations?.find(o => o.id === source.observationId);
+            const o = (s.artifacts[source.artifactId]?.update?.context.observations ?? s.artifacts[source.artifactId]?.observations)?.find(o => o.id === source.observationId);
             requireState(o && o.nodeId === f.nodeId && o.remoteId === f.remoteId && o.targetId === f.targetId && o.projectionDigest === f.projectionDigest && same(o.values, f.values), "FACT_EVIDENCE_MISSING");
         }
     }
@@ -64,13 +77,21 @@ function validateStateContent(id: string, s: ManagedState, artifactsToValidate: 
         if (p.kind === "run") {
             const r = s.runs[p.runId];
             requireState(r && [r.initialArtifactId, r.artifactId, ...r.revisions.map(v => v.artifactId)].includes(certificate), "PUBLICATION_RUN_MISMATCH");
-        } else requireState(p.artifactId === certificate, "PUBLICATION_ARTIFACT_MISMATCH");
+        } else {
+            requireState(p.artifactId === certificate, "PUBLICATION_ARTIFACT_MISMATCH");
+            requireState(a.update && a.update.slots.length > 0 && a.update.slots.every(slot => slot.kind === "noop") &&
+                a.update.context.observations.every(o => {
+                    const fact = s.remoteFacts[noopFactId(certificate, o.nodeId)];
+                    return fact?.source.kind === "observation" && fact.source.artifactId === certificate && fact.source.observationId === o.id;
+                }), "NOOP_PUBLICATION_EVIDENCE_MISSING");
+        }
     }
     validateStoredSnapshot({ graph: s.draft.graph, fieldIntents: s.draft.fieldIntents });
     validateStoredSnapshot(s.draft.initialSnapshot);
     for (const artifact of artifactsToValidate) {
         validateStoredSnapshot({ graph: artifact.draft.graph, fieldIntents: artifact.draft.fieldIntents });
         validateStoredSnapshot(artifact.draft.initialSnapshot);
+        validateUpdateArtifact(s, artifact);
     }
 }
 
@@ -87,6 +108,8 @@ function validateHistory(previous: ManagedState | undefined, next: ManagedState)
         const r = next.runs[id];
         requireState(r && r.kind === old.kind && r.draftId === old.draftId && r.initialArtifactId === old.initialArtifactId, "RUN_HISTORY_IMMUTABLE");
         requireState(old.state !== "published" || same(old, r), "COMPLETED_RUN_IMMUTABLE");
+        for (const step of old.steps.filter(s => s.status === "satisfied"))
+            requireState(same(step, r.steps.find(s => s.id === step.id)), "SATISFIED_STEP_IMMUTABLE");
         requireState(r.attempts.length >= old.attempts.length, "ATTEMPT_IMMUTABLE");
         old.attempts.forEach((a, i) => {
             const b = r.attempts[i]!;

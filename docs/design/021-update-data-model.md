@@ -1,5 +1,8 @@
 # 021：固定图 update 数据模型与原子提交
 
+**当前实现（2026-09-17）：固定图字段 update 已接公开 edit/preflight/publish/resume，含 noop 提交、drift 阻断与原请求恢复。详见 [更新指南](../guides/update.md) 和 [U3 账本](../tasks/update-execution.md)。下文按阶段记录的“未实现/未开放”保留为历史实施记录，不代表当前状态。真实 Stripe Product update 已通过沙盒验收，见 [独立记录](../examples/stripe-update-sandbox-result.json)；原有 Stripe create 录制不作 update 证据。**
+
+
 **状态：2026-09-16，基于已批准的 [020 契约](020-update-contract-proposal.md) 的实现设计。原则已批准，U1 第一批模型/存储与第二批纯编译基础已实现，完整 update 执行链路尚未完成；各批范围见下文。**
 
 ## 1. 最小模型
@@ -180,3 +183,41 @@ Step.effect 已扩为 create/update/noop；update/noop 必须带原 remoteId。�
 首次 create 认领事务现在原子保存 PublicationAdoption；resume 采用修复 Artifact 时将新 certificate 归属原 Run，旧记录保留。重放已采用 certificate 观察原 Run，不能另建资源；采用事务失败不留下 Run/currentRunId 或远端效果。无写入发布的正式提交以及 update/noop 派发仍待接入，当前不声称已完成。
 
 核心累计 85/85，包括 noop 禁止隐式写入、动作/绑定/步骤身份拒绝、实际预检计划输出、修复凭据归属与采用提交失败回滚。没有新增独立 update 执行器。
+
+## 14. U3 恢复：写前复核组件
+
+2026-09-17 三态 OP 迁移结束，执行进度见 [U3 账本](../tasks/update-execution.md)。新增内部 verifyUpdateReadback：当前本地编译条件、新鲜观察/条件令牌及 adapter 请求计划必须与原检查一致。读取 ID/时间可更新，不允许暗中将原计划换成另一份写入或 noop。结果未知优先阻断；失败诊断有 message/hint。
+
+该纯函数尚未接入 publish，没有检查凭据、租约、认领或派发权限。下一步补齐 Artifact/Attempt 执行证据、共用 update/noop 槽位及原子认领，然后按状态矩阵接线。当前远端 update 入口继续关闭。
+
+## 15. U3.2 固定产物与原请求证据
+
+Artifact.update 保存通过检查的 UpdateCompilation，包含基线、槽位引用的确认事实、投影、观察及远端条件令牌。update 不再另存 Artifact.observations，避免两个观察来源。Attempt.request.update 保存 artifactId/observationId，和原请求 Step、解析后 payload、执行器身份一起受历史不可变约束；原条件从引用的不可变产物读取。
+
+存储边界检查编译上下文、注册身份、摘要、计划及请求映射的一致性。历史重编译使用该产物固定的事实视图，允许当前 Draft/最新事实已变化；它只验证历史自洽，不能替代 U3.1 的当前状态与新鲜读取复核。读路径全量校验，写路径只对新增 Artifact 重编译，旧产物由不可变约束保护。
+
+内部 updateRequest 构建原请求信封，不执行 I/O、不保存 Attempt。五项新增测试覆盖 Memory/SQLite 的证据拒绝与固定请求，以及 SQLite 外部损坏后拒绝读取且保留原始 body。核心 149/149；公开 update 仍未开放，实际产物生成与派发属于 U3.3–U3.5。
+
+## 16. U3.3 原条件与 noop 完成槽位
+
+共用 apply/reconcile 上下文增加可选 update 对象，提供原 Artifact ID 与原 RemoteObservation。通过 Attempt 的不可变引用构造并深冻结；包含原规范值、观察身份和 remoteVersion。update 回执须确认同一 remoteId、projectionDigest 和所有受管值，否则保留 unknown，不能以回执不完整为理由认定未生效。
+
+ExecutionStep.satisfied 表示以观察证据确认无需写入，satisfaction 引用 Artifact/observation/RemoteFact。它与 applied 一样满足依赖并保护完整节点，但不产生 Attempt。存储拒绝缺失、错配或被改写的满意证据。内部 satisfyNoop 在事务中追加观察事实、推进 revision 并完成槽位；幂等重入不重复追加。
+
+当前共用恢复已能消费满意槽位以及原 update 请求条件。公开派发尚未调用 satisfyNoop，update 新请求仍未开放；持锁读取、原子认领及新派发的完整接线继续由 U3 账本跟踪。测试使用预置 update Run/证据，不能视为真实远端更新验收。
+
+## 17. U3.3 已认领 Run 的共用派发
+
+每个 ready update/noop 槽位在租约内重新 inspect、编译和映射。verifyRunUpdateReadback 校验本 Run 已完成节点的最新确认事实，再调用 verifyUpdateReadback 严格核对剩余原条件和原计划；不允许静默换 payload、条件令牌或写入范围。读取 pending/失败/超时均不创建新 Attempt。
+
+派发事务验证读取后的本地 Run、version、意图和 resourceRevision 未变，再持久化原 update 请求；noop 则原子保存观察来源事实与 satisfied，不发远端请求。apply/reconcile 使用相同调用流程和原条件上下文。存在任何未知 Attempt 时优先查证，不能因前方 ready 槽位抢先派发。
+
+两后端的实际 resume 回归覆盖变化时零写入、条件恢复后一次派发、自动 noop、连续 update 的部分成功处理。此处使用测试预置的认领状态；公开 update 凭据、认领、全图无写入采用和编辑修复接线仍属后续任务。
+
+## 18. U3.4 原子采用组件
+
+内部 adoptUpdate 在 Store 事务内完成 T1 或 T7。先返回已采用凭据的原记录，不让历史重放改变当前归属；新认领检查当前凭据、意图版本、事实修订、成功基线及无未决 Run。有写入时生成独立 Run/key 并保存采用关系；无写入时只保存观察事实、采用记录和成功基线，拒绝外部指定 runId，保留最后执行 Run 指针。
+
+noop 采用的观察事实使用 certificate/node 身份，状态读取必须验证这些事实确实来源于该产物的全图 noop 观察。后续基线前进不改写历史采用；重放旧 noop 也不清空或替换后续 Run。
+
+组件没有网络或执行授权，尚未从公开 publish 调用。公开接线须先完成租约内新鲜读取和注册绑定验证，再进入同一事务；171 项核心测试中的本批四项覆盖 Memory/SQLite 的提交与回滚边界，不能替代该公开链路验收。

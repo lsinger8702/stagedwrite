@@ -41,12 +41,12 @@ export interface ManagedDraft extends IntentSnapshot, DefinitionSelector {
 /** Edit acknowledgement, not a storage snapshot or publication certificate. */
 export type ManagedEditResult = import("../edit/results.js").EditReceipt;
 export interface ManagedCheck extends GraphCheck {
-    /** Diagnostic-only until the update execution path is enabled. Never a certificate. */
+    /** Diff preview; update-capable execution checks carry a separate certificate. */
     updatePreview?: { slots: readonly import("./update-plan.js").UpdateSlot[]; plan?: readonly Step[] };
     artifactId?: string;
     executionHint?: {
         runId: string;
-        nextAction: "resume" | "observe";
+        nextAction: "resume" | "observe" | "publish";
     };
 }
 export interface Artifact {
@@ -57,13 +57,15 @@ export interface Artifact {
     binding: NonNullable<GraphCheck["execution"]>;
     resourceRevision: number;
     observations?: readonly RemoteObservation[];
+    /** Immutable checked update inputs; observations live in this context. */
+    update?: Extract<import("./update-plan.js").UpdateCompilation, { status: "passed" }>;
 }
 export interface Attempt {
     stepId: string;
     key: string;
     number: number;
     input: Step["payload"];
-    request: { step: Step; target: string; executorId: string; executorVersion: string };
+    request: { step: Step; target: string; executorId: string; executorVersion: string; update?: { artifactId: string; observationId: string } };
     status: "pending" | "applied" | "no_effect" | "unknown";
     outcome?: ApplyOutcome | ReconcileOutcome;
 }
@@ -197,21 +199,37 @@ export interface ManagedUpdateInspector {
         | { status: "pending"; message: string; retryAfterSeconds?: number; diagnostics?: readonly GraphDiagnostic[] }
     >;
 }
-export interface ManagedExecutor extends DefinitionSelector {
-    update?: ManagedUpdateInspector;
+/** Update conditions come from the original immutable Attempt artifact, including on reconcile. */
+export interface ManagedExecutionContext {
+    signal: AbortSignal;
+    update?: { artifactId: string; observation: Readonly<RemoteObservation> };
+}
+type ConfirmedOutcome<T> = T extends { kind: "applied" }
+    ? T & { confirmed: NonNullable<Extract<ApplyOutcome, { kind: "applied" }>["confirmed"]> } : T;
+export type ConfirmedApplyOutcome = ConfirmedOutcome<ApplyOutcome>;
+export type ConfirmedReconcileOutcome = ConfirmedOutcome<ReconcileOutcome>;
+interface ManagedExecutorIdentity extends DefinitionSelector {
     id: string;
     version: string;
     target: string;
     plan(draft: ManagedDraft): readonly Step[];
-    apply(step: Step, key: string, context: {
-        signal: AbortSignal;
-    }): Promise<ApplyOutcome>;
-    reconcile: ((step: Step, key: string, context: {
-        signal: AbortSignal;
-    }) => Promise<ReconcileOutcome>) | {
-        unsupported: string;
-    };
 }
+/** Creation and optional read-only update inspection; no update write capability. */
+export interface ManagedCreateExecutor extends ManagedExecutorIdentity {
+    updateWrites?: false;
+    update?: ManagedUpdateInspector;
+    apply(step: Step, key: string, context: ManagedExecutionContext): Promise<ApplyOutcome>;
+    reconcile: ((step: Step, key: string, context: ManagedExecutionContext) => Promise<ReconcileOutcome>) | { unsupported: string };
+}
+/** Same dispatcher and callbacks, with a stronger receipt contract for every applied
+ * result (including creation, which establishes the future update baseline). */
+export interface ManagedUpdateExecutor extends ManagedExecutorIdentity {
+    updateWrites: true;
+    update: ManagedUpdateInspector & { plan: NonNullable<ManagedUpdateInspector["plan"]> };
+    apply(step: Step, key: string, context: ManagedExecutionContext): Promise<ConfirmedApplyOutcome>;
+    reconcile: ((step: Step, key: string, context: ManagedExecutionContext) => Promise<ConfirmedReconcileOutcome>) | { unsupported: string };
+}
+export type ManagedExecutor = ManagedCreateExecutor | ManagedUpdateExecutor;
 export interface ManagedOptions {
     definitions: readonly unknown[];
     rules?: readonly ManagedRule[];
