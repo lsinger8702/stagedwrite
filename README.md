@@ -109,6 +109,10 @@ A separate [real Product update recording](docs/examples/stripe-update-sandbox-r
 
 The [catalog update acceptance](docs/testing/stripe-catalog-update.md) additionally verifies two unchanged Prices, local immutable-amount rejection, and an actual Stripe update refusal repaired within the same Run.
 
+## Agent integration
+
+`createAgentTools({ engine, definition, authorize })` provides seven provider-neutral tools with runtime input checks, host authorization, full previews and targeted diagnostics. Run `npm run demo:agent` for two host transports using one engine. No LLM loop or automatic repair is included. [Guide](docs/guides/agent-tools.md).
+
 ## Current API
 
 StagedWrite is a graph intent library for agent tools. `createStagedWrite` is its only engine entry point.
@@ -227,3 +231,5 @@ The committed trace remains an actual execution record, not a fixed-clock simula
 The current SQLite backend uses storage schema 3 (durable request envelopes). Schema 1/2 experiment databases are rejected with `STORAGE_VERSION_UNSUPPORTED` before schema or journal-mode changes; they are not migrated or deleted. Keep existing databases intact and use a new database for new experiments. An unresolved Run in an old database must not be replaced by creating the same resources in a new Draft; use the matching earlier library version to inspect or resume that database.
 
 Update keeps the original bindings and immutable request evidence. Old certificates observe their original adoption; compare `isCurrentIntent` and `previewVersion` before treating a historical success as current.
+
+- [Bounded model repair (Messages example; mock-verified)](docs/guides/agent-repair.md)

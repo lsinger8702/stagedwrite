@@ -1,5 +1,7 @@
 # U3：固定图 update 执行账本
 
+**当前总状态（2026-09-17）：A1 已完成；A2 有限修复循环与 A3 官方 DSH 接入均已完成 mock 验收。真实模型、DSH 进程重启/磁盘会话恢复和生产持久授权未验收。详见 [DSH 账本](dsh.md)；下文早期“未实施/待接线”是历史记录，不代表当前状态。**
+
 **2026-09-17：三态 OP 迁移已结项。按已批准的 [020](../design/020-update-contract-proposal.md) / [021](../design/021-update-data-model.md) 恢复 U3；本账本只记录执行阶段。U3 与 U5 文档/离线验收已完成；U4 Product 独立及 Product/Price 组合场景已通过真实沙盒验收。当前已开放显式 update 写能力 executor 的固定图字段更新；真实 Stripe update 单独验收。**
 
 | 任务 | 状态 | 交付与验收 |
@@ -13,7 +15,7 @@
 
 ## 当前剩余任务（2026-09-17 核账）
 
-**U3 核心、review 修复、U4 全部场景与 U5 说明已完成。下表保留补账项目和具体证据；下一主线 A1 尚未启动。历史记录中的“尚未开放”等语句仅代表记录当时。**
+**U3 核心、review 修复、U4 全部场景与 U5 说明已完成。下表保留补账项目和具体证据；A1 后续已按 [独立账本](agent-helpers.md) 完成。历史记录中的“尚未开放”等语句仅代表记录当时。**
 
 | ID | 状态 | 未完成的验收 |
 |---|---|---|
@@ -23,7 +25,7 @@
 | U4.4 update 拒绝后的修复 | 完成 | 真实 Stripe 空 name 返回 400 → 原始 message/图坐标 → set → 同 Run resume 200；新修复 key，Price 满意槽位不写 |
 | U5 补充证据说明 | 完成 | 组合样例文档、真实脱敏录制、导出器及 CI 源码/字节校验；旧 HTML/ZIP 不冒充新场景 |
 
-下一主线按 019：A1 通用 TypeScript helpers → A2 Messages API Harness / A3 官方 DSH。A1 只有现成输入 Schema，受控 dispatch、统一错误回执、双宿主验证仍待实现。U6 拓扑更新、R1 存储规则、R2 投影存储评估保持待设计，不自动启动。
+下一主线按 019：A1 通用 TypeScript helpers → A2 Messages API Harness / A3 官方 DSH。A1 后续已交付受控 dispatch、错误回执、模型视图和双宿主验证，详见 [A1 账本](agent-helpers.md)。U6 拓扑更新、R1 存储规则、R2 投影存储评估保持待设计，不自动启动。
 
 ## U3.1 — 2026-09-17
 
@@ -129,3 +131,10 @@
 - 最终只读确认 Product 名称 B、两 Price 的 ID/金额/关联均保持，完成 Run 再 resume 不发 HTTP。说明局部预检不能穷尽远端规则，publish 诊断闭环必不可少。
 - 原始状态/凭据不提交；公开白名单证据 docs/examples/stripe-catalog-update-result.json，scripts/record-stripe-catalog-update.mjs 校验调用区间、原身份、请求次数、key 变化和最终值。CI 检查样例源码摘要/录制字节/关键场景，不能只改摘要刷新证据。
 - 最终验收：Node 22.23.2 核心 197/197、旧 Stripe 13/13、update 示例/证据 9/9、walkthrough 6/6，全部 exit 0 / cancelled 0；TSC、离线 HTML/ZIP 字节对照与隔离包消费通过。U4.2–U4.4 / U5 补充说明结项；下一项 A1。
+
+## Review：公开诊断坐标 — 2026-09-17
+
+- 原真实场景已验证精确 path，但公开摘要漏掉它。导出器现在从原创建图解析角色，先校验原 JSON Pointer，再输出 /nodes/:monthly/fields/amount 与 /nodes/:product/fields/name；不能用宽泛替换掩盖错节点/错字段。
+- 从同一份本地原始 trace 重新导出，仅新增两个 path。recordedAt、sampleSourceDigest、HTTP 记录均未变化；未发送新 Stripe 请求。检查 diff 后更新录制字节闸门。
+- CI 增加精确 code/path 断言及缺失/错节点/错字段/指针转义测试。文档区分历史实测、当前离线回归和导出操作，不把 mode 标签或冻结摘要称为真实性证明。
+- 验证：Node 22.23.2 verify:update 10/10，exit 0、fail 0、cancelled 0；TSC 和原 update HTML/ZIP 字节校验通过。src/ 与样例派发代码零改动。
