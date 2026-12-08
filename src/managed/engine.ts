@@ -14,7 +14,7 @@ import { AsyncPreflight } from "../preflight/async.js";
 import { previewDraft } from "../preflight/preview.js";
 import { validDiagnostic } from "../preflight/diagnostic.js";
 import { validatePlan } from "../execution/plan.js";
-import { publicationId } from "../execution/publication.js";
+import { publicationId, type PublishOptions } from "../execution/publication.js";
 import { performance } from "node:perf_hooks";
 import type { DefinitionSelector } from "../registry/types.js";
 import type { EditBatch } from "../edit/protocol.js";
@@ -22,12 +22,27 @@ import { prepareEdit } from "./prepare-edit.js";
 import type { Step, ApplyOutcome, ReconcileOutcome, Event } from "../types.js";
 import type { GraphDiagnostic } from "../preflight/types.js";
 import { createMemoryBackend, lockResource } from "./storage.js";
-import { snapshot, same } from "./intent.js";
+import { snapshot } from "./intent.js";
+import { sameJson as same } from "../registry/json.js";
 import type { ManagedOptions, ManagedEditResult, ManagedDraft, ManagedInitialIntent, ManagedState, ManagedRun, ManagedExecutor, ManagedCheck, Artifact, DraftLease, Attempt } from "./types.js";
 const key = (s: DefinitionSelector) => JSON.stringify([s.type, s.typeVersion]);
 const copy = <T>(v: T): T => structuredClone(v);
 const declaration = (s: Step): Step => ({ id: s.id, payload: s.payload, ...(s.dependsOn ? { dependsOn: s.dependsOn } : {}), ...(s.inputRefs ? { inputRefs: s.inputRefs } : {}), effect: s.effect });
 const event = (r: ManagedRun, stepId: string, kind: Event["kind"], reason?: string) => r.events.push({ sequence: r.events.length + 1, stepId, kind, recordedAt: new Date().toISOString(), ...(reason ? { reason } : {}) });
+type Inspection = { status: "pending"; message: string } |
+    { status: "complete"; projections: UpdateProjection[]; observations: RemoteObservation[]; diagnostics: GraphDiagnostic[] };
+/** Snapshot and shape-check an adapter's read-only update inspection. */
+function readInspection(raw: unknown): Inspection {
+    const failures: string[] = [];
+    const data = jsonSnapshot(raw, (_path, message) => failures.push(message));
+    if (failures.length || !isObject(data)) throw new Error("INVALID_UPDATE_OBSERVATION");
+    if (data.status === "pending") return data as unknown as { status: "pending"; message: string };
+    if (data.status !== "complete" || !Array.isArray(data.projections) || !Array.isArray(data.observations) ||
+        Object.keys(data).some(k => !["status", "projections", "observations", "diagnostics"].includes(k)) ||
+        data.diagnostics !== undefined && !Array.isArray(data.diagnostics)) throw new Error("INVALID_UPDATE_OBSERVATION");
+    return { status: "complete", projections: data.projections as unknown as UpdateProjection[], observations: data.observations as unknown as RemoteObservation[],
+        diagnostics: (data.diagnostics ?? []) as unknown as GraphDiagnostic[] };
+}
 /** Managed protocol: long-lived intent, one initial create, explicit repair/resume. All I/O APIs are async. */
 export function createStagedWrite(options: ManagedOptions) {
     const registry = new DefinitionRegistry(options.definitions);
@@ -170,6 +185,13 @@ export function createStagedWrite(options: ManagedOptions) {
         if (b.executorId !== e.id || b.executorVersion !== e.version || b.target !== e.target)
             throw new Error("EXECUTOR_BINDING_MISMATCH");
     }
+    /** Bind a passed check to an immutable Artifact; the Artifact id is the publish certificate. */
+    function certify(check: ManagedCheck, s: ManagedState, draft: ManagedDraft, e: ManagedExecutor, steps: Step[], update?: Artifact["update"]) {
+        const binding = { checkId: check.checkId, definitionDigest: check.definitionDigest, rulesDigest: check.rulesDigest, executorId: e.id, executorVersion: e.version, target: e.target, planDigest: definitionDigest(steps as unknown as Json) };
+        const artifact: Artifact = { id: randomUUID(), intentDigest: definitionDigest(snapshot(draft) as unknown as Json), draft, plan: steps, binding, resourceRevision: s.resourceRevision, ...(update ? { update } : {}) };
+        check.scope = "execution"; check.certificate = artifact.id; check.artifactId = artifact.id; check.execution = binding;
+        return { check, artifact };
+    }
     async function checks(s: ManagedState): Promise<{
         check: ManagedCheck;
         artifact?: Artifact;
@@ -196,21 +218,15 @@ export function createStagedWrite(options: ManagedOptions) {
             const reader = new AsyncPreflight(registry, [], [{
                 ...{ type: e.type, typeVersion: e.typeVersion }, id: `${e.id}.update.inspect`, version: e.version,
                 check: async (_draft, context) => {
-                    const raw = await inspector.inspect(frozen, { signal: context.signal, bindings: deepFreeze(copy(s.bindings)) });
-                    const failures: string[] = [];
-                    const data = jsonSnapshot(raw, (_path, message) => failures.push(message));
-                    if (failures.length || !isObject(data)) throw new Error("INVALID_UPDATE_OBSERVATION");
-                    if (data.status === "pending") return data as unknown as { status: "pending"; message: string };
-                    if (data.status !== "complete" || !Array.isArray(data.projections) || !Array.isArray(data.observations) ||
-                        Object.keys(data).some(k => !["status", "projections", "observations", "diagnostics"].includes(k)) ||
-                        data.diagnostics !== undefined && !Array.isArray(data.diagnostics)) throw new Error("INVALID_UPDATE_OBSERVATION");
-                    const compiled = compileUpdate(s, data.projections as unknown as UpdateProjection[], data.observations as unknown as RemoteObservation[]);
+                    const data = readInspection(await inspector.inspect(frozen, { signal: context.signal, bindings: deepFreeze(copy(s.bindings)) }));
+                    if (data.status === "pending") return data;
+                    const compiled = compileUpdate(s, data.projections, data.observations);
                     if (compiled.status === "passed") {
                         compilation = compiled;
                         slots = { slots: compiled.slots };
                         if (inspector.plan) slots.plan = validateUpdatePlan(inspector.plan(frozen, deepFreeze(copy(compiled))), compiled, s);
                     }
-                    return { status: "complete" as const, diagnostics: [...(data.diagnostics ?? []) as unknown as GraphDiagnostic[], ...compiled.diagnostics] };
+                    return { status: "complete" as const, diagnostics: [...data.diagnostics, ...compiled.diagnostics] };
                 },
             }], timeout);
             check = await reader.run(draft, check, deadline, baseline);
@@ -218,11 +234,8 @@ export function createStagedWrite(options: ManagedOptions) {
             if (check.status === "passed" && e.updateWrites && compilation && slots?.plan) {
                 const owner = draft.currentRunId && s.runs[draft.currentRunId];
                 if (owner && owner.state !== "published") protect(s, draft, [...slots.plan]);
-                const binding = { checkId: check.checkId, definitionDigest: check.definitionDigest, rulesDigest: check.rulesDigest, executorId: e.id, executorVersion: e.version, target: e.target, planDigest: definitionDigest(slots.plan as unknown as Json) };
-                const artifact: Artifact = { id: randomUUID(), intentDigest: definitionDigest(snapshot(draft) as unknown as Json), draft, plan: copy([...slots.plan]), binding, resourceRevision: s.resourceRevision, update: compilation };
                 if (owner && owner.state === "published") check.executionHint = { runId: owner.id, nextAction: "publish" };
-                check.scope = "execution"; check.certificate = artifact.id; check.artifactId = artifact.id; check.execution = binding;
-                return { check, artifact };
+                return certify(check, s, draft, e, copy([...slots.plan]), compilation);
             }
             return { check };
         }
@@ -233,12 +246,7 @@ export function createStagedWrite(options: ManagedOptions) {
             const steps = plan(draft, e);
             if (draft.status !== "published")
                 protect(s, draft, steps);
-            const binding = { checkId: check.checkId, definitionDigest: check.definitionDigest, rulesDigest: check.rulesDigest, executorId: e.id, executorVersion: e.version, target: e.target, planDigest: definitionDigest(steps as unknown as Json) };
-            const artifact: Artifact = { id: randomUUID(), intentDigest: definitionDigest(snapshot(draft) as unknown as Json), draft, plan: steps, binding, resourceRevision: s.resourceRevision };
-            check.certificate = artifact.id;
-            check.artifactId = artifact.id;
-            check.execution = binding;
-            return { check, artifact };
+            return certify(check, s, draft, e, steps);
         }
         catch (error) {
             check.status = "blocked";
@@ -342,17 +350,11 @@ export function createStagedWrite(options: ManagedOptions) {
         let passed = false;
         const reader = new AsyncPreflight(registry, [], [{ type: e.type, typeVersion: e.typeVersion, id: `${e.id}.dispatch.inspect`, version: e.version,
             check: async (_draft, context) => {
-                const raw = await e.update.inspect(deepFreeze(copy(s.draft)), { signal: AbortSignal.any([signal, context.signal]), bindings: deepFreeze(copy(s.bindings)) });
-                const failures: string[] = [];
-                const data = jsonSnapshot(raw, (_path, message) => failures.push(message));
-                if (failures.length || !isObject(data)) throw Error("INVALID_UPDATE_OBSERVATION");
-                if (data.status === "pending") return data as unknown as { status: "pending"; message: string };
-                if (data.status !== "complete" || !Array.isArray(data.projections) || !Array.isArray(data.observations) ||
-                    Object.keys(data).some(k => !["status", "projections", "observations", "diagnostics"].includes(k)) ||
-                    data.diagnostics !== undefined && !Array.isArray(data.diagnostics)) throw Error("INVALID_UPDATE_OBSERVATION");
-                const projections = data.projections as unknown as UpdateProjection[], observations = data.observations as unknown as RemoteObservation[];
+                const data = readInspection(await e.update.inspect(deepFreeze(copy(s.draft)), { signal: AbortSignal.any([signal, context.signal]), bindings: deepFreeze(copy(s.bindings)) }));
+                if (data.status === "pending") return data;
+                const { projections, observations } = data;
                 const completedDrift = runId ? completedUpdateDrift(s, runId, observations) : null;
-                if (completedDrift) return { status: "complete", diagnostics: [...(data.diagnostics ?? []) as unknown as GraphDiagnostic[], ...completedDrift.diagnostics] };
+                if (completedDrift) return { status: "complete", diagnostics: [...data.diagnostics, ...completedDrift.diagnostics] };
                 const fresh = compileUpdate(s, projections, observations);
                 let diagnostics = fresh.diagnostics;
                 if (fresh.status === "passed") {
@@ -362,7 +364,7 @@ export function createStagedWrite(options: ManagedOptions) {
                     passed = result.status === "passed";
                     diagnostics = result.status === "blocked" ? result.diagnostics : [];
                 }
-                return { status: "complete", diagnostics: [...(data.diagnostics ?? []) as unknown as GraphDiagnostic[], ...diagnostics] };
+                return { status: "complete", diagnostics: [...data.diagnostics, ...diagnostics] };
             }
         }], timeout);
         const baseline = baselineOf(s), initial = preflight.run(s.draft, baseline);
@@ -570,9 +572,7 @@ export function createStagedWrite(options: ManagedOptions) {
             throw new Error("RUN_NOT_FOUND"); const s = await need(id); return response(s, s.runs[runId]!); },
         async getRunInput(runId: string) { const id = await storage.findRun(runId); if (!id)
             throw new Error("RUN_NOT_FOUND"); const s = await need(id); return copy(s.artifacts[s.runs[runId]!.artifactId]!); },
-        async publish(id: string, certificate: string, publishOptions?: {
-            runId: string;
-        }) {
+        async publish(id: string, certificate: string, publishOptions?: PublishOptions) {
             return withLease(id, async (l, signal) => {
                 if (publishOptions !== undefined)
                     publicationId(publishOptions);

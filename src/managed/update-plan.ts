@@ -1,5 +1,5 @@
 import { validatePlan } from "../execution/plan.js";
-import { canonicalJson, jsonSnapshot, pointer, type Json } from "../registry/json.js";
+import { sameJson as same, jsonSnapshot, pointer, type Json } from "../registry/json.js";
 import type { GraphDiagnostic } from "../preflight/types.js";
 import type { ManagedState, NormalizedValue, RemoteObservation } from "./types.js";
 
@@ -47,7 +47,6 @@ function normalized(v: unknown): v is NormalizedValue {
         (v.value === null || typeof v.value === "string" || typeof v.value === "boolean" || typeof v.value === "number" && Number.isFinite(v.value));
 }
 const equalValue = (a: NormalizedValue, b: NormalizedValue) => a.kind === b.kind && (a.kind === "absent" || b.kind === "value" && a.value === b.value);
-const same = (a: unknown, b: unknown) => canonicalJson(a as Json) === canonicalJson(b as Json);
 const nodePath = (id: string) => `/nodes/${pointer(id)}`;
 
 /** Pure internal compiler. No I/O, certificates, stored facts, or permission to dispatch. */

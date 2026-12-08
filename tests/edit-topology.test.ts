@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateTopology, removableOwnedClosure, type TopologyGraph, type Relations } from "../src/edit/topology.js";
+import { validateTopology, removableOwnedClosures, type TopologyGraph, type Relations } from "../src/edit/topology.js";
 import { EditInputError } from "../src/edit/protocol.js";
 const relations: Relations = { contains: { from: ["task"], to: ["task"], ownership: "owned", cardinality: "many" }, uses: { from: ["task"], to: ["task"], ownership: "reference", cardinality: "many" } };
 function graph(edges: [string, string, string][]): TopologyGraph { return {
@@ -16,10 +16,10 @@ test("edit topology: reference cycles and sharing are legal; owned cycles and mu
 test("edit topology: ownership deletion never silently removes shared targets or surviving referrers", () => {
   const input = graph([["a", "b", "contains"], ["b", "c", "contains"], ["b", "shared", "uses"]]);
   const before = structuredClone(input);
-  assert.deepEqual([...removableOwnedClosure(input, relations, "a", "/graphPatches/0")].sort(), ["a", "b", "c"]);
+  assert.deepEqual([...removableOwnedClosures(input, relations, ["a"], "/graphPatches/0")].sort(), ["a", "b", "c"]);
   assert.deepEqual(input, before);
   input.edges.inbound = { id: "inbound", from: "shared", to: "c", relationType: "uses" };
-  assert.throws(() => removableOwnedClosure(input, relations, "a", "/graphPatches/0"), error(/surviving node shared/));
+  assert.throws(() => removableOwnedClosures(input, relations, ["a"], "/graphPatches/0"), error(/surviving node shared/));
   assert.ok(input.nodes.c); assert.ok(input.nodes.shared);
 });
 test("edit topology: duplicates, cardinality, dangling targets and malformed registration fail closed", () => {

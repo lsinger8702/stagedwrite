@@ -53,6 +53,8 @@ export function canonicalJson(value: Json): string {
   if (isObject(value)) return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonicalJson(value[k]!)}`).join(",")}}`;
   return JSON.stringify(value);
 }
+/** Structural equality under the canonical JSON format (key order ignored). */
+export const sameJson = (a: unknown, b: unknown): boolean => canonicalJson(a as Json) === canonicalJson(b as Json);
 export function definitionDigest(value: Json): string {
   return `sha256:stagedwrite-json-v1:${createHash("sha256").update(canonicalJson(value), "utf8").digest("hex")}`;
 }

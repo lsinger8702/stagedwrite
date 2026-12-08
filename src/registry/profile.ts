@@ -2,7 +2,7 @@ import { isObject, pointer, type Json } from "./json.js";
 import type { DefinitionErrorCode } from "./types.js";
 
 type Report = (code: DefinitionErrorCode, path: string, message: string, detail?: { target?: string; chain?: string[] }) => void;
-export const dialect = "https://json-schema.org/draft/2020-12/schema";
+const dialect = "https://json-schema.org/draft/2020-12/schema";
 const scalars = new Set(["string", "number", "integer", "boolean"]);
 
 /** Validate the restricted profile and resolve local refs before handing data to Ajv.

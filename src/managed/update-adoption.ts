@@ -1,8 +1,7 @@
-import { canonicalJson, type Json } from "../registry/json.js";
+import { sameJson as same } from "../registry/json.js";
 import { publicationId } from "../execution/publication.js";
 import { validateUpdateArtifact } from "./update-evidence.js";
 import type { ManagedState, PublicationAdoption } from "./types.js";
-const same = (a: unknown, b: unknown) => canonicalJson(a as Json) === canonicalJson(b as Json);
 export const noopFactId = (certificate: string, nodeId: string) => JSON.stringify(["noop-publication", certificate, nodeId]);
 
 /** Pure transaction mutation. The caller must hold the Draft lease, perform fresh

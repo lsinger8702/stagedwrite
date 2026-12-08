@@ -1,8 +1,7 @@
-import { canonicalJson, type Json } from "../registry/json.js";
+import { sameJson as same } from "../registry/json.js";
 import type { TopologySnapshot } from "../edit/evaluate-topology.js";
 import { EditInputError } from "../edit/protocol.js";
 
-const same = (a: unknown, b: unknown) => canonicalJson(a as Json) === canonicalJson(b as Json);
 export interface RepairProtection {
   state: "running" | "blocked" | "unknown" | "published";
   adopted: TopologySnapshot;

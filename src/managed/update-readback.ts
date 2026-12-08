@@ -1,4 +1,4 @@
-import { canonicalJson, jsonSnapshot, type Json } from "../registry/json.js";
+import { sameJson as same, jsonSnapshot } from "../registry/json.js";
 import type { GraphDiagnostic } from "../preflight/types.js";
 import type { Step } from "../types.js";
 import type { ManagedState, RemoteObservation } from "./types.js";
@@ -8,7 +8,6 @@ type Passed = Extract<UpdateCompilation, { status: "passed" }>;
 export type UpdateReadback =
     | { status: "passed"; compilation: Passed; plan: Step[] }
     | { status: "blocked"; diagnostics: GraphDiagnostic[] };
-const same = (a: unknown, b: unknown) => canonicalJson(a as Json) === canonicalJson(b as Json);
 const observations = (items: readonly RemoteObservation[]) => items.map(({ id: _id, observedAt: _at, ...evidence }) => evidence).sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 const projections = (items: readonly UpdateProjection[]) => [...items].sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 const hint = "Run preflight again and review its preview and diagnostics; resume the owning Run if a request is unresolved.";

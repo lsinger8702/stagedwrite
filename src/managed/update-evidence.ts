@@ -1,7 +1,6 @@
-import { canonicalJson, definitionDigest, deepFreeze, type Json } from "../registry/json.js";
+import { sameJson as same, definitionDigest, deepFreeze, type Json } from "../registry/json.js";
 import { compileUpdate, validateUpdatePlan } from "./update-plan.js";
 import type { Artifact, Attempt, ManagedRun, ManagedState, ResourceBinding } from "./types.js";
-const same = (a: unknown, b: unknown) => canonicalJson(a as Json) === canonicalJson(b as Json);
 const requireEvidence = (ok: unknown, code: string) => { if (!ok) throw new Error(code); };
 
 /** Validate historical evidence against its own pinned facts, never today's latest values.

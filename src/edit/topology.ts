@@ -60,12 +60,8 @@ export function validateTopology(graph: TopologyGraph, relations: Relations, inp
   if (issues.length) throw new EditInputError(issues);
 }
 
-/** Compute the deletion set only. No graph or intent mutation happens here. */
-export function removableOwnedClosure(graph: TopologyGraph, relations: Relations, ref: string, inputPath: string): Set<string> {
-  return removableOwnedClosures(graph, relations, [ref], inputPath);
-}
-
-/** A slot replacement can remove multiple siblings together; references within that union are not external. */
+/** Compute the deletion set only; no graph or intent mutation happens here. A slot replacement
+ * can remove multiple siblings together; references within that union are not external. */
 export function removableOwnedClosures(graph: TopologyGraph, relations: Relations, refs: readonly string[], inputPath: string): Set<string> {
   validateTopology(graph, relations, inputPath);
   for (const ref of refs) if (!Object.hasOwn(graph.nodes, ref)) throw new EditInputError([issue(inputPath, `Node ${ref} does not exist.`, "Use a node ref from the current persisted Draft.")]);
