@@ -10,6 +10,7 @@ Use Node.js 22.13+:
 npm ci
 npm test
 npm run test:stripe
+npm run verify:quickstart
 npm run verify:walkthrough
 npm run verify:package
 ```

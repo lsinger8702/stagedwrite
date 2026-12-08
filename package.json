@@ -32,6 +32,9 @@
     "verify:update": "npm run build && node --test examples/stripe-update/*.test.mjs && node examples/stripe-update/run.mjs --offline --check",
     "demo:agent": "npm run build && node dist/examples/agent-demo.js",
     "demo:repair": "npm run build && node dist/examples/repair-demo.js",
+    "quickstart": "npm run build && node --disable-warning=ExperimentalWarning --env-file-if-exists=.env.stripe examples/quickstart/run.mjs",
+    "quickstart:offline": "npm run build && node --disable-warning=ExperimentalWarning examples/quickstart/run.mjs --offline",
+    "verify:quickstart": "npm run build && node --test examples/quickstart/*.test.mjs",
     "prepack": "npm run build"
   },
   "devDependencies": {

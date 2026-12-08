@@ -81,7 +81,17 @@ Draft 创建时就有用户工作意图，节点成功后逐个绑定远端资�
 ## 快速开始
 
 ```sh
+git clone https://github.com/lsinger8702/stagedwrite.git && cd stagedwrite
 npm ci
+npm run quickstart:offline   # 模拟 Stripe，不联网、不需要密钥
+npm run quickstart           # 真实 Stripe 测试环境；需要 .env.stripe 里的 STRIPE_SECRET_KEY
+```
+
+一条命令走完：模型风格的初始意图 → 预检诊断 → 精确 `set` 修复 → 发布 1 个 Product + 2 个 Price → 重复发布防护 → 重开存储核对。再次运行会打开同一个 Draft，不会重复创建。说明见[快速上手指南](examples/quickstart/README.md)。库本身已发布到 npm：`npm install stagedwrite`。
+
+### 完整 walkthrough
+
+```sh
 npm test
 npm run demo:html
 ```

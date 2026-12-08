@@ -83,7 +83,17 @@ Early prototype, v0.0.1 · Node.js 22.13+ (`node:sqlite`) · experimental API; c
 ## Quickstart
 
 ```sh
+git clone https://github.com/lsinger8702/stagedwrite.git && cd stagedwrite
 npm ci
+npm run quickstart:offline   # simulated Stripe, no network or keys
+npm run quickstart           # real Stripe test mode; needs STRIPE_SECRET_KEY in .env.stripe
+```
+
+One command takes a model-style initial intent through preflight diagnostics, a precise `set` repair, publication of 1 Product + 2 Prices, a duplicate-publish check and a storage reopen. Rerunning it opens the same Draft without creating anything again. Output is in Chinese; see [the quickstart guide](examples/quickstart/README.md). The library itself is on npm: `npm install stagedwrite`.
+
+### Full walkthrough
+
+```sh
 npm test
 npm run demo:html
 ```

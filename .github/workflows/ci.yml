@@ -18,6 +18,7 @@ jobs:
       - run: npm ci --prefix integrations/dsh --ignore-scripts
       - run: npm test --prefix integrations/dsh
       - run: npm run test:stripe
+      - run: npm run verify:quickstart
       - run: npm run verify:update
       - run: npm run verify:walkthrough
       - uses: actions/upload-artifact@v4
